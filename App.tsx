@@ -314,12 +314,29 @@ function CodeServerApp() {
     });
     setRepos((prev) => [createdRepo, ...prev]);
     if (params.startCodespace) {
-      const createdCs = await createGitHubCodespace(
-        settings.githubToken,
-        createdRepo.fullName,
-        createdRepo.defaultBranch
-      );
-      setCodespaces((prev) => [createdCs, ...prev]);
+      let createdCs: Codespace | null = null;
+      let lastErr: unknown = null;
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+          createdCs = await createGitHubCodespace(
+            settings.githubToken,
+            createdRepo.fullName,
+            createdRepo.defaultBranch
+          );
+          break;
+        } catch (err) {
+          lastErr = err;
+          if (attempt < 2) {
+            await new Promise((resolve) => setTimeout(resolve, 2000));
+          }
+        }
+      }
+      if (!createdCs) {
+        throw lastErr instanceof Error
+          ? lastErr
+          : new Error('Repo created, but Codespace failed to start.');
+      }
+      setCodespaces((prev) => [createdCs!, ...prev]);
       setMaxReachedStep((prev) => (prev < 2 ? 2 : prev));
       updateSettings({ ...settings, selectedCodespaceName: createdCs.name, currentStep: 2 });
       animateStep();

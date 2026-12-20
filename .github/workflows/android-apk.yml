@@ -1,0 +1,82 @@
+name: Build Android APK & Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Set up Java (JDK 21)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Setup Gradle cache
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: TypeScript check
+        run: npx tsc --noEmit
+
+      - name: Expo Android prebuild
+        env:
+          CI: '1'
+          EXPO_NO_TELEMETRY: '1'
+        run: npx expo prebuild --platform android --clean
+
+      - name: Build standalone Release APK
+        working-directory: android
+        run: ./gradlew assembleRelease --no-daemon --stacktrace
+
+      - name: Prepare APK asset
+        run: |
+          mkdir -p release-assets
+          cp android/app/build/outputs/apk/release/app-release.apk release-assets/CodeServer.apk
+          ls -lh release-assets/CodeServer.apk
+
+      - name: Upload APK workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: CodeServer-Android-APK
+          path: release-assets/CodeServer.apk
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: CodeServer ${{ github.ref_name }}
+          generate_release_notes: true
+          body: |
+            Standalone Android APK for **CodeServer** — built at **HackdayTIU** on a phone using **Antigravity CLI (`agy`)**.
+
+            ### Install Instructions
+            1. Download **`CodeServer.apk`** below and install it on Android.
+            2. Install **Termux** from [F-Droid](https://f-droid.org/packages/com.termux/) (not Play Store).
+            3. Inside Android Settings → Apps → CodeServer → Permissions, enable **Run commands in Termux environment**.
+            4. Inside Termux, run:
+               ```bash
+               pkg install -y openssh gh tmux nodejs && echo "allow-external-apps=true" >> ~/.termux/termux.properties
+               gh auth login --web --scopes codespace,repo,read:org
+               ```
+          files: release-assets/CodeServer.apk
