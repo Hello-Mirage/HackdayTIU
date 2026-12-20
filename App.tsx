@@ -496,8 +496,8 @@ function CodeServerApp() {
       const cmd = settings.installAllAgents
         ? buildInstallAllAgentsCommand(csName)
         : buildInstallAndOpenAgentCommand(settings.selectedAgent, csName, envKeys);
-      setShellRunning(true);
-      const result = await dispatchCommandToTermux(cmd, true);
+      // Use interactive foreground Termux so users can complete agent sign-in & watch install
+      const result = await dispatchCommandToTermux(cmd, false);
       updateSettings({
         ...settings,
         currentStep: 4,
@@ -508,7 +508,6 @@ function CodeServerApp() {
       setMaxReachedStep(4);
       animateStep();
       if (!result.dispatched) {
-        setShellRunning(false);
         openDrawer(
           settings.installAllAgents
             ? 'Install all three agents'
@@ -516,7 +515,7 @@ function CodeServerApp() {
           result
         );
       } else {
-        showToast('Installing headlessly in Termux');
+        showToast('Opening Termux agent shell');
       }
       return;
     }
@@ -534,8 +533,8 @@ function CodeServerApp() {
       geminiApiKey: settings.voice.geminiApiKey,
     };
     const cmd = buildRelayPromptCommand(agentId, clean, csName, envKeys);
-    setShellRunning(true);
-    const result = await dispatchCommandToTermux(cmd, true);
+    // Attach Termux so user sees live agent output & can approve edits directly
+    const result = await dispatchCommandToTermux(cmd, false);
 
     const entry: PromptHistoryItem = {
       id: `${Date.now()}`,
@@ -554,9 +553,8 @@ function CodeServerApp() {
     setPrompt('');
 
     if (result.dispatched) {
-      showToast('Sent headlessly to agent shell');
+      showToast('Sent to live Termux shell');
     } else {
-      setShellRunning(false);
       showToast('Copied. Paste it into Termux');
       openDrawer(`Send to ${AGENT_MAP[agentId].name}`, result);
     }

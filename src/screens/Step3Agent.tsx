@@ -31,8 +31,8 @@ export function Step3Agent({
       <Text style={styles.count}>Step 3 of 4</Text>
       <Text style={styles.h1}>Pick your coding agent</Text>
       <Text style={styles.lead}>
-        We’ll install it inside <Text style={styles.bold}>{csName}</Text> over Termux SSH and open
-        its live shell.
+        Opens Termux straight into <Text style={styles.bold}>{csName}</Text> over SSH, installs your
+        agent, and drops you into its live interactive shell for sign-in and coding.
       </Text>
 
       <View style={styles.list}>
