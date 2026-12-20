@@ -14,12 +14,12 @@
 | `v1.1.0` | **Published** (8m 51s) | Voice input (downloadable Whisper Small + `gemini-3.8-flash-tts`), headless Termux `PendingIntent` callbacks (`TermuxResultReceiver`) |
 | `v1.2.0` | **Published** (8m 17s) | Built-in terminal modal: embedded Codespace IDE (`WebView`) + native `DirectSshModule` (`JSch 2.28.9` + `xterm.js`) |
 | `v1.3.0` | **Published** (11m 43s, ~45.4 MB) | Cross-compiled `cli/cli` into `jniLibs/arm64-v8a/libgh.so`, `GhTunnelModule.kt`, `expo.useLegacyPackaging=true`, simplified beginner Step 2 |
-| `v1.3.1` | **Building** (`run 50605894921`) | Added Agent Sign-In modal (`GEMINI_API_KEY`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`), self-contained interactive Termux commands (`-t` TTY), Gradle retry in CI |
+| `v1.3.1` | **Published** (13m 23s, 45.41 MiB) | Added Agent Sign-In modal (`GEMINI_API_KEY`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`), self-contained interactive Termux commands (`-t` TTY), Gradle retry in CI |
 
 **Direct APK links:**
-- Latest live right now (`v1.3.0`): `https://github.com/Hello-Mirage/HackdayTIU/releases/download/v1.3.0/CodeServer.apk`
-- Compiling now (`v1.3.1`): `https://github.com/Hello-Mirage/HackdayTIU/actions/runs/50605894921`  
-  *(Once green: `https://github.com/Hello-Mirage/HackdayTIU/releases/download/v1.3.1/CodeServer.apk`)*
+- Latest live right now (`v1.3.1`): `https://github.com/Hello-Mirage/HackdayTIU/releases/download/v1.3.1/CodeServer.apk`
+- Previous (`v1.3.0`): `https://github.com/Hello-Mirage/HackdayTIU/releases/download/v1.3.0/CodeServer.apk`
+- Build run (`v1.3.1`): `https://github.com/Hello-Mirage/HackdayTIU/actions/runs/50605894921` (`sha256:a53f1565332307c22da59efef64397338ab9a44a3635adc282dc12ddd402dd53`)
 
 **Note on Expo Go:** The temporary Metro ngrok tunnel (`exps://i22uzda-anonymous-8081.exp.direct`) only lives while this Codespace session is active. Use the compiled APK releases for real phone testing, or restart with `npx expo start --tunnel ngrok --clear` in the next session.
 
@@ -78,19 +78,14 @@ The user exited SSH to install **Termux from F-Droid**:
    termux-reload-settings
    gh auth login --web --scopes codespace,repo,read:org
    ```
-3. Install **`CodeServer.apk`** (`v1.3.1` if run `50605894921` finished green, otherwise `v1.3.0`).
+3. Install **`CodeServer.apk`** (`v1.3.1`).
 4. Android **Settings → Apps → CodeServer → Permissions** → enable **Run commands in Termux environment**.
 
 ---
 
 ## 4. Recommended Next Steps for Next `agy` Session
 
-1. **Confirm `v1.3.1` release succeeded:**
-   ```bash
-   gh run view 50605894921 --repo Hello-Mirage/HackdayTIU
-   gh release view v1.3.1 --repo Hello-Mirage/HackdayTIU
-   ```
-   *(If `v1.3.1` failed, inspect `--log-failed` and re-tag `v1.3.2`.)*
+1. ~~**Confirm `v1.3.1` release succeeded:**~~ **Done!** Run `50605894921` succeeded in 13m 23s and published `CodeServer.apk` (45.41 MiB).
 2. **Test end-to-end on the real phone with F-Droid Termux installed:**
    - Verify Step 1 live GitHub sync → Repo picker → Create repo.
    - Verify Step 3 `Install and open <agent>` launches Termux foreground TTY, installs `agy`/`claude`/`codex` in the Codespace, and prompts sign-in cleanly.
@@ -102,7 +97,7 @@ The user exited SSH to install **Termux from F-Droid**:
    - **OAuth Device Flow default Client ID:** Currently asks user to supply their own OAuth App Client ID; registering a dedicated public GitHub OAuth App with Device Flow enabled will make 1-tap GitHub login effortless for new users.
    - **Verify Cloudflare Workers deploy:** Connect `Hello-Mirage/HackdayTIU` in Cloudflare Dashboard (leave build command blank — `wrangler.jsonc` serves `./landing`).
    - **Remove unused `termux/setup-agents.sh` or sync it** with any changes to `src/services/termux.ts`.
-   - **Optional:** Update GitHub Actions `setup-java@v4` → `v5` (minor deprecation warning in logs).
+   - ~~**Optional:** Update GitHub Actions `setup-java@v4` → `v5`.~~ **Done.**
 
 ---
 
