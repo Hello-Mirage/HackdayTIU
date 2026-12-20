@@ -1,5 +1,5 @@
 import { COLORS } from '../theme/tokens';
-import { AgentDefinition, Codespace } from '../types';
+import { AgentDefinition, Codespace, GitHubRepo } from '../types';
 
 export const AGENTS: AgentDefinition[] = [
   {
@@ -82,6 +82,39 @@ export const QUICK_PROMPTS = [
   'Write tests for utils',
   'Explain this repo',
   'Fix the failing build',
+];
+
+export const DEMO_REPOS: GitHubRepo[] = [
+  {
+    id: 'repo-1',
+    name: 'HackdayTIU',
+    fullName: 'you/HackdayTIU',
+    defaultBranch: 'main',
+    description: 'CodeServer mobile launcher built on a phone',
+    isPrivate: false,
+    updatedAt: '2m ago',
+    isDemo: true,
+  },
+  {
+    id: 'repo-2',
+    name: 'edge-api',
+    fullName: 'you/edge-api',
+    defaultBranch: 'main',
+    description: 'Lightweight REST worker for mobile demos',
+    isPrivate: true,
+    updatedAt: '1d ago',
+    isDemo: true,
+  },
+  {
+    id: 'repo-3',
+    name: 'agent-playground',
+    fullName: 'you/agent-playground',
+    defaultBranch: 'main',
+    description: 'Experiments with Claude Code, agy, and Codex',
+    isPrivate: false,
+    updatedAt: '3d ago',
+    isDemo: true,
+  },
 ];
 
 export const TERMUX_FDROID_URL = 'https://f-droid.org/packages/com.termux/';

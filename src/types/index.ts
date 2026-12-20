@@ -21,6 +21,17 @@ export interface Codespace {
   isDemo?: boolean;
 }
 
+export interface GitHubRepo {
+  id: string;
+  name: string;
+  fullName: string;
+  defaultBranch: string;
+  description: string | null;
+  isPrivate: boolean;
+  updatedAt: string;
+  isDemo?: boolean;
+}
+
 export type AgentId = 'antigravity' | 'claude' | 'codex';
 
 export interface AgentDefinition {

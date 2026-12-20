@@ -15,17 +15,20 @@ import { StatusBar } from 'expo-status-bar';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import { ConnectGitHubModal, CreateRepoModal } from './src/components/GitHubSheets';
 import { PayloadDrawer } from './src/components/PayloadDrawer';
 import { StepHeader } from './src/components/StepHeader';
 import { Toast } from './src/components/Toast';
-import { AGENT_MAP, DEMO_CODESPACES } from './src/data/catalog';
+import { AGENT_MAP, DEMO_CODESPACES, DEMO_REPOS } from './src/data/catalog';
 import { Step1Codespace } from './src/screens/Step1Codespace';
 import { Step2Termux } from './src/screens/Step2Termux';
 import { Step3Agent } from './src/screens/Step3Agent';
 import { Step4Prompt } from './src/screens/Step4Prompt';
 import {
   createGitHubCodespace,
+  createGitHubRepo,
   fetchGitHubCodespaces,
+  fetchGitHubRepos,
   startGitHubCodespace,
   validateGitHubToken,
 } from './src/services/github';
@@ -51,6 +54,7 @@ import {
   AppSettings,
   Codespace,
   FlowStep,
+  GitHubRepo,
   PromptHistoryItem,
   TermuxBridgeStatus,
 } from './src/types';
@@ -68,6 +72,7 @@ function CodeServerApp() {
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
   const [maxReachedStep, setMaxReachedStep] = useState<FlowStep>(1);
   const [codespaces, setCodespaces] = useState<Codespace[]>(DEMO_CODESPACES);
+  const [repos, setRepos] = useState<GitHubRepo[]>(DEMO_REPOS);
   const [history, setHistory] = useState<PromptHistoryItem[]>([]);
   const [bridgeStatus, setBridgeStatus] = useState<TermuxBridgeStatus>({
     nativeBridge: false,
@@ -77,11 +82,15 @@ function CodeServerApp() {
   });
 
   const [loading, setLoading] = useState(false);
+  const [launchingRepoId, setLaunchingRepoId] = useState<string | null>(null);
   const [connecting, setConnecting] = useState(false);
   const [paired, setPaired] = useState(false);
   const [prompt, setPrompt] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [githubUser, setGithubUser] = useState<string | null>(null);
+
+  const [ghModalVisible, setGhModalVisible] = useState(false);
+  const [createRepoVisible, setCreateRepoVisible] = useState(false);
 
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -96,7 +105,7 @@ function CodeServerApp() {
   const showToast = useCallback((msg: string) => {
     setToastMsg(msg);
     if (toastTimer.current) clearTimeout(toastTimer.current);
-    toastTimer.current = setTimeout(() => setToastMsg(null), 1900);
+    toastTimer.current = setTimeout(() => setToastMsg(null), 2000);
   }, []);
 
   const updateSettings = useCallback((next: AppSettings) => {
@@ -131,13 +140,15 @@ function CodeServerApp() {
       if (!loadedSettings.demoMode && loadedSettings.githubToken) {
         try {
           setLoading(true);
-          const [user, list] = await Promise.all([
+          const [user, list, repoList] = await Promise.all([
             validateGitHubToken(loadedSettings.githubToken),
             fetchGitHubCodespaces(loadedSettings.githubToken),
+            fetchGitHubRepos(loadedSettings.githubToken),
           ]);
           if (!mounted) return;
           setGithubUser(user);
           setCodespaces(list);
+          setRepos(repoList);
         } catch (err) {
           if (!mounted) return;
           setError(err instanceof Error ? err.message : 'GitHub sync failed.');
@@ -181,22 +192,25 @@ function CodeServerApp() {
       if (!useLive) {
         setGithubUser(null);
         setCodespaces(DEMO_CODESPACES);
-        showToast('Codespaces up to date');
+        setRepos(DEMO_REPOS);
+        showToast('Up to date');
         return;
       }
       if (!activeToken) {
-        setError('Paste a GitHub token with codespace and repo scopes.');
+        setError('Connect GitHub to load your repos and Codespaces.');
         return;
       }
       setLoading(true);
       try {
-        const [user, list] = await Promise.all([
+        const [user, list, repoList] = await Promise.all([
           validateGitHubToken(activeToken),
           fetchGitHubCodespaces(activeToken),
+          fetchGitHubRepos(activeToken),
         ]);
         setGithubUser(user);
         setCodespaces(list);
-        showToast('Codespaces up to date');
+        setRepos(repoList);
+        showToast(`Synced ${repoList.length} repos`);
         if (list.length > 0 && !list.some((c) => c.name === settings.selectedCodespaceName)) {
           updateSettings({
             ...settings,
@@ -214,30 +228,105 @@ function CodeServerApp() {
     [settings, showToast, updateSettings]
   );
 
-  const handleCreateCodespace = async (repo: string) => {
-    if (settings.demoMode) {
-      const slug = `${repo.replace('/', '-').toLowerCase()}-${codespaces.length}`;
-      const display = repo.includes('/') ? repo.split('/')[1] : repo;
+  const handlePickRepo = async (repo: GitHubRepo) => {
+    const existing = codespaces.find(
+      (cs) => cs.repository.toLowerCase() === repo.fullName.toLowerCase()
+    );
+    if (existing) {
+      updateSettings({ ...settings, selectedCodespaceName: existing.name });
+      showToast(`Selected ${existing.displayName}`);
+      goToStep(2);
+      return;
+    }
+
+    if (settings.demoMode || repo.isDemo) {
+      const slug = `${repo.name.toLowerCase()}-${Math.random().toString(36).slice(2, 6)}`;
       const demo: Codespace = {
         id: `demo-${Date.now()}`,
         name: slug,
-        displayName: display,
-        repository: repo,
-        branch: 'main',
-        state: 'Shutdown',
+        displayName: repo.name,
+        repository: repo.fullName,
+        branch: repo.defaultBranch,
+        state: 'Available',
         machineName: '4 cores • 16 GB RAM',
         lastUsedAt: 'Just now',
         webUrl: 'https://github.com/codespaces',
         isDemo: true,
       };
-      setCodespaces((prev) => [...prev, demo]);
-      showToast('Codespace created');
+      setCodespaces((prev) => [demo, ...prev]);
+      setMaxReachedStep((prev) => (prev < 2 ? 2 : prev));
+      updateSettings({ ...settings, selectedCodespaceName: demo.name, currentStep: 2 });
+      animateStep();
+      showToast(`Launched ${repo.name}`);
       return;
     }
-    const created = await createGitHubCodespace(settings.githubToken, repo, 'main');
-    setCodespaces((prev) => [created, ...prev]);
-    updateSettings({ ...settings, selectedCodespaceName: created.name });
-    showToast('Codespace created');
+
+    setLaunchingRepoId(repo.id);
+    setError(null);
+    try {
+      const created = await createGitHubCodespace(
+        settings.githubToken,
+        repo.fullName,
+        repo.defaultBranch
+      );
+      setCodespaces((prev) => [created, ...prev]);
+      setMaxReachedStep((prev) => (prev < 2 ? 2 : prev));
+      updateSettings({ ...settings, selectedCodespaceName: created.name, currentStep: 2 });
+      animateStep();
+      showToast(`Created Codespace for ${repo.name}`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not launch Codespace.');
+    } finally {
+      setLaunchingRepoId(null);
+    }
+  };
+
+  const handleCreateRepo = async (params: {
+    name: string;
+    description: string;
+    isPrivate: boolean;
+    startCodespace: boolean;
+  }) => {
+    if (settings.demoMode) {
+      const owner = githubUser || 'you';
+      const newRepo: GitHubRepo = {
+        id: `demo-repo-${Date.now()}`,
+        name: params.name,
+        fullName: `${owner}/${params.name}`,
+        defaultBranch: 'main',
+        description: params.description || null,
+        isPrivate: params.isPrivate,
+        updatedAt: 'Just now',
+        isDemo: true,
+      };
+      setRepos((prev) => [newRepo, ...prev]);
+      if (params.startCodespace) {
+        await handlePickRepo(newRepo);
+      } else {
+        showToast(`Created ${params.name}`);
+      }
+      return;
+    }
+
+    const createdRepo = await createGitHubRepo(settings.githubToken, params.name, {
+      description: params.description,
+      isPrivate: params.isPrivate,
+    });
+    setRepos((prev) => [createdRepo, ...prev]);
+    if (params.startCodespace) {
+      const createdCs = await createGitHubCodespace(
+        settings.githubToken,
+        createdRepo.fullName,
+        createdRepo.defaultBranch
+      );
+      setCodespaces((prev) => [createdCs, ...prev]);
+      setMaxReachedStep((prev) => (prev < 2 ? 2 : prev));
+      updateSettings({ ...settings, selectedCodespaceName: createdCs.name, currentStep: 2 });
+      animateStep();
+      showToast(`Created ${createdRepo.name} & Codespace`);
+    } else {
+      showToast(`Created ${createdRepo.name}`);
+    }
   };
 
   const handlePrimaryAction = async () => {
@@ -250,8 +339,15 @@ function CodeServerApp() {
     const step = settings.currentStep;
 
     if (step === 1) {
-      if (!selectedCodespace) return;
-      if (selectedCodespace.state !== 'Available' && !settings.demoMode && !selectedCodespace.isDemo) {
+      if (!selectedCodespace) {
+        setCreateRepoVisible(true);
+        return;
+      }
+      if (
+        selectedCodespace.state !== 'Available' &&
+        !settings.demoMode &&
+        !selectedCodespace.isDemo
+      ) {
         try {
           await startGitHubCodespace(settings.githubToken, selectedCodespace.name);
         } catch (err) {
@@ -312,7 +408,6 @@ function CodeServerApp() {
       return;
     }
 
-    // Step 4: Send prompt to open agent shell via Termux SSH
     const clean = prompt.trim();
     if (!clean) {
       showToast('Write a prompt first');
@@ -355,10 +450,12 @@ function CodeServerApp() {
     );
   }
 
-  const csLabel = selectedCodespace?.displayName || 'HackdayTIU';
+  const csLabel = selectedCodespace?.displayName || 'Create a repo';
   const ctaLabel =
     settings.currentStep === 1
-      ? `Use ${csLabel}`
+      ? selectedCodespace
+        ? `Use ${csLabel}`
+        : 'Create a new repo'
       : settings.currentStep === 2
       ? connecting
         ? 'Connecting…'
@@ -391,29 +488,16 @@ function CodeServerApp() {
         {settings.currentStep === 1 ? (
           <Step1Codespace
             codespaces={codespaces}
+            repos={repos}
             selectedName={selectedCodespace?.name || null}
-            demoMode={settings.demoMode}
-            token={settings.githubToken}
             githubUser={githubUser}
             loading={loading}
             error={error}
+            launchingRepoId={launchingRepoId}
             onSelect={(name) => updateSettings({ ...settings, selectedCodespaceName: name })}
-            onConnectGitHub={(token) => {
-              const next = { ...settings, githubToken: token, demoMode: false };
-              updateSettings(next);
-              handleRefresh(token, true);
-            }}
-            onUseDemo={() => {
-              updateSettings({
-                ...settings,
-                demoMode: true,
-                selectedCodespaceName: DEMO_CODESPACES[0].name,
-              });
-              setGithubUser(null);
-              setCodespaces(DEMO_CODESPACES);
-              setError(null);
-            }}
-            onCreateCodespace={handleCreateCodespace}
+            onOpenConnectGitHub={() => setGhModalVisible(true)}
+            onOpenCreateRepo={() => setCreateRepoVisible(true)}
+            onPickRepo={handlePickRepo}
             onRefresh={() => handleRefresh()}
           />
         ) : null}
@@ -465,7 +549,6 @@ function CodeServerApp() {
 
       <Toast message={toastMsg} />
 
-      {/* Exact Footer from CodeServer.html */}
       <View style={styles.footer}>
         {settings.currentStep > 1 ? (
           <Pressable
@@ -489,6 +572,39 @@ function CodeServerApp() {
           </Text>
         </Pressable>
       </View>
+
+      <ConnectGitHubModal
+        visible={ghModalVisible}
+        demoMode={settings.demoMode}
+        githubUser={githubUser}
+        token={settings.githubToken}
+        onClose={() => setGhModalVisible(false)}
+        onSaveToken={(token) => {
+          const next = { ...settings, githubToken: token, demoMode: false };
+          updateSettings(next);
+          handleRefresh(token, true);
+        }}
+        onUseDemo={() => {
+          updateSettings({
+            ...settings,
+            demoMode: true,
+            selectedCodespaceName: DEMO_CODESPACES[0].name,
+          });
+          setGithubUser(null);
+          setCodespaces(DEMO_CODESPACES);
+          setRepos(DEMO_REPOS);
+          setError(null);
+          showToast('Switched to Demo mode');
+        }}
+        onToast={showToast}
+      />
+
+      <CreateRepoModal
+        visible={createRepoVisible}
+        demoMode={settings.demoMode}
+        onClose={() => setCreateRepoVisible(false)}
+        onCreateRepo={handleCreateRepo}
+      />
 
       <PayloadDrawer
         visible={drawerVisible}

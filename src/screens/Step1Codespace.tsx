@@ -1,9 +1,8 @@
 import { Ionicons } from '@expo/vector-icons';
-import React, { useRef, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Animated,
-  Linking,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -11,47 +10,53 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { GITHUB_TOKEN_URL } from '../data/catalog';
 import { COLORS, FONTS, RADIUS } from '../theme/tokens';
-import { Codespace } from '../types';
+import { Codespace, GitHubRepo } from '../types';
 
 interface Step1CodespaceProps {
   codespaces: Codespace[];
+  repos: GitHubRepo[];
   selectedName: string | null;
-  demoMode: boolean;
-  token: string;
   githubUser: string | null;
   loading: boolean;
   error: string | null;
+  launchingRepoId: string | null;
   onSelect: (name: string) => void;
-  onConnectGitHub: (token: string) => void;
-  onUseDemo: () => void;
-  onCreateCodespace: (repo: string) => Promise<void>;
+  onOpenConnectGitHub: () => void;
+  onOpenCreateRepo: () => void;
+  onPickRepo: (repo: GitHubRepo) => void;
   onRefresh: () => void;
 }
 
 export function Step1Codespace({
   codespaces,
+  repos,
   selectedName,
-  demoMode,
-  token,
   githubUser,
   loading,
   error,
+  launchingRepoId,
   onSelect,
-  onConnectGitHub,
-  onUseDemo,
-  onCreateCodespace,
+  onOpenConnectGitHub,
+  onOpenCreateRepo,
+  onPickRepo,
   onRefresh,
 }: Step1CodespaceProps) {
-  const [showToken, setShowToken] = useState(false);
-  const [tokenDraft, setTokenDraft] = useState(token);
-  const [showCreate, setShowCreate] = useState(false);
-  const [repoInput, setRepoInput] = useState('');
-  const [creating, setCreating] = useState(false);
+  const [view, setView] = useState<'spaces' | 'repos'>('spaces');
+  const [repoSearch, setRepoSearch] = useState('');
   const spinAnim = useRef(new Animated.Value(0)).current;
 
   const selected = codespaces.find((c) => c.name === selectedName) || codespaces[0] || null;
+
+  const filteredRepos = useMemo(() => {
+    const q = repoSearch.trim().toLowerCase();
+    if (!q) return repos;
+    return repos.filter(
+      (r) =>
+        r.fullName.toLowerCase().includes(q) ||
+        (r.description || '').toLowerCase().includes(q)
+    );
+  }, [repoSearch, repos]);
 
   const triggerRefresh = () => {
     spinAnim.setValue(0);
@@ -68,18 +73,6 @@ export function Step1Codespace({
     outputRange: ['0deg', '360deg'],
   });
 
-  const handleCreate = async () => {
-    const repo = repoInput.trim() || `you/new-space-${codespaces.length}`;
-    setCreating(true);
-    try {
-      await onCreateCodespace(repo);
-      setRepoInput('');
-      setShowCreate(false);
-    } finally {
-      setCreating(false);
-    }
-  };
-
   return (
     <ScrollView
       contentContainerStyle={styles.scroll}
@@ -89,23 +82,27 @@ export function Step1Codespace({
       <Text style={styles.count}>Step 1 of 4</Text>
       <Text style={styles.h1}>Start a GitHub Codespace</Text>
       <Text style={styles.lead}>
-        Your free cloud machine. Pick a workspace or create a new one in seconds.
+        Pick a running workspace, choose any repo, or create a brand new repository.
       </Text>
 
       <View style={styles.row}>
         <Pressable
-          onPress={() => setShowToken((v) => !v)}
+          onPress={onOpenConnectGitHub}
           style={({ pressed }) => [styles.chip, pressed && { opacity: 0.85 }]}
         >
-          <Ionicons name="logo-github" size={20} color={COLORS.text} />
+          <Ionicons
+            name="logo-github"
+            size={20}
+            color={githubUser ? COLORS.ok : COLORS.text}
+          />
           <Text style={styles.chipText} numberOfLines={1}>
             {githubUser ? `${githubUser} (GitHub)` : 'Connect GitHub'}
           </Text>
         </Pressable>
 
         <Pressable
-          onPress={() => setShowCreate((v) => !v)}
-          accessibilityLabel="New codespace"
+          onPress={onOpenCreateRepo}
+          accessibilityLabel="Create new repository"
           style={({ pressed }) => [styles.sq, pressed && { opacity: 0.85 }]}
         >
           <Ionicons name="add" size={22} color={COLORS.text} />
@@ -126,78 +123,25 @@ export function Step1Codespace({
         </Pressable>
       </View>
 
-      {showToken ? (
-        <View style={styles.inlineCard}>
-          <View style={styles.inlineHead}>
-            <Text style={styles.inlineLabel}>GitHub token (codespace, repo)</Text>
-            <Pressable onPress={() => Linking.openURL(GITHUB_TOKEN_URL)}>
-              <Text style={styles.inlineLink}>Create token</Text>
-            </Pressable>
-          </View>
-          <View style={styles.inputRow}>
-            <TextInput
-              value={tokenDraft}
-              onChangeText={setTokenDraft}
-              placeholder="ghp_xxxxxxxxxxxx"
-              placeholderTextColor={COLORS.idle}
-              secureTextEntry
-              autoCapitalize="none"
-              autoCorrect={false}
-              style={styles.input}
-            />
-            <Pressable
-              onPress={() => {
-                onConnectGitHub(tokenDraft.trim());
-                setShowToken(false);
-              }}
-              style={styles.inlineBtn}
-            >
-              <Text style={styles.inlineBtnText}>Sync</Text>
-            </Pressable>
-          </View>
-          {!demoMode ? (
-            <Pressable
-              onPress={() => {
-                onUseDemo();
-                setShowToken(false);
-              }}
-            >
-              <Text style={styles.demoLink}>Switch back to Demo</Text>
-            </Pressable>
-          ) : null}
-        </View>
-      ) : null}
-
-      {showCreate ? (
-        <View style={styles.inlineCard}>
-          <Text style={styles.inlineLabel}>New codespace repo</Text>
-          <View style={styles.inputRow}>
-            <TextInput
-              value={repoInput}
-              onChangeText={setRepoInput}
-              placeholder={demoMode ? 'owner/repo (optional in demo)' : 'owner/repo'}
-              placeholderTextColor={COLORS.idle}
-              autoCapitalize="none"
-              autoCorrect={false}
-              style={styles.input}
-            />
-            <Pressable
-              onPress={handleCreate}
-              disabled={creating || (!demoMode && !repoInput.trim())}
-              style={[
-                styles.inlineBtn,
-                (creating || (!demoMode && !repoInput.trim())) && { opacity: 0.5 },
-              ]}
-            >
-              {creating ? (
-                <ActivityIndicator size="small" color={COLORS.accentInk} />
-              ) : (
-                <Text style={styles.inlineBtnText}>Create</Text>
-              )}
-            </Pressable>
-          </View>
-        </View>
-      ) : null}
+      {/* Subtle Spaces | Repos switcher */}
+      <View style={styles.seg}>
+        <Pressable
+          onPress={() => setView('spaces')}
+          style={[styles.segBtn, view === 'spaces' && styles.segOn]}
+        >
+          <Text style={[styles.segText, view === 'spaces' && styles.segTextOn]}>
+            Codespaces ({codespaces.length})
+          </Text>
+        </Pressable>
+        <Pressable
+          onPress={() => setView('repos')}
+          style={[styles.segBtn, view === 'repos' && styles.segOn]}
+        >
+          <Text style={[styles.segText, view === 'repos' && styles.segTextOn]}>
+            Repos ({repos.length})
+          </Text>
+        </Pressable>
+      </View>
 
       {error ? (
         <View style={styles.errorBox}>
@@ -205,41 +149,111 @@ export function Step1Codespace({
         </View>
       ) : null}
 
-      <View style={styles.list}>
-        {codespaces.map((cs) => {
-          const isSelected = selected?.name === cs.name;
-          const running = cs.state === 'Available';
-          return (
-            <Pressable
-              key={cs.id}
-              onPress={() => onSelect(cs.name)}
-              accessibilityRole="radio"
-              accessibilityState={{ checked: isSelected }}
-              style={({ pressed }) => [
-                styles.opt,
-                isSelected && styles.optSelected,
-                pressed && { opacity: 0.9 },
-              ]}
-            >
-              <View style={[styles.dot, running && styles.dotOk]} />
-              <View style={styles.optBody}>
-                <Text style={styles.optTitle} numberOfLines={1}>
-                  {cs.displayName}
+      {view === 'spaces' ? (
+        <View style={styles.list}>
+          {codespaces.map((cs) => {
+            const isSelected = selected?.name === cs.name;
+            const running = cs.state === 'Available';
+            return (
+              <Pressable
+                key={cs.id}
+                onPress={() => onSelect(cs.name)}
+                accessibilityRole="radio"
+                accessibilityState={{ checked: isSelected }}
+                style={({ pressed }) => [
+                  styles.opt,
+                  isSelected && styles.optSelected,
+                  pressed && { opacity: 0.9 },
+                ]}
+              >
+                <View style={[styles.dot, running && styles.dotOk]} />
+                <View style={styles.optBody}>
+                  <Text style={styles.optTitle} numberOfLines={1}>
+                    {cs.displayName}
+                  </Text>
+                  <Text style={styles.optMeta} numberOfLines={1}>
+                    {cs.repository} · {cs.branch}
+                  </Text>
+                </View>
+                <Text style={[styles.state, running && styles.stateOk]}>
+                  {running ? 'Running' : 'Stopped'}
                 </Text>
-                <Text style={styles.optMeta} numberOfLines={1}>
-                  {cs.repository} · {cs.branch}
-                </Text>
-              </View>
-              <Text style={[styles.state, running && styles.stateOk]}>
-                {running ? 'Running' : 'Stopped'}
+                <View style={[styles.radio, isSelected && styles.radioOn]}>
+                  {isSelected ? <View style={styles.radioDot} /> : null}
+                </View>
+              </Pressable>
+            );
+          })}
+
+          {codespaces.length === 0 ? (
+            <Pressable onPress={() => setView('repos')} style={styles.emptyCard}>
+              <Text style={styles.emptyTitle}>No Codespaces yet</Text>
+              <Text style={styles.emptySub}>
+                Tap Repos to pick any repository or press + to create a new one.
               </Text>
-              <View style={[styles.radio, isSelected && styles.radioOn]}>
-                {isSelected ? <View style={styles.radioDot} /> : null}
-              </View>
             </Pressable>
-          );
-        })}
-      </View>
+          ) : null}
+        </View>
+      ) : (
+        <View style={styles.list}>
+          <TextInput
+            value={repoSearch}
+            onChangeText={setRepoSearch}
+            placeholder="Search repositories"
+            placeholderTextColor={COLORS.idle}
+            autoCapitalize="none"
+            autoCorrect={false}
+            style={styles.search}
+          />
+
+          <Pressable
+            onPress={onOpenCreateRepo}
+            style={({ pressed }) => [styles.newRepoCard, pressed && { opacity: 0.85 }]}
+          >
+            <View style={styles.newRepoIcon}>
+              <Ionicons name="add" size={20} color={COLORS.accent} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.newRepoTitle}>Create a new repo</Text>
+              <Text style={styles.optMeta}>Start fresh and open a Codespace on it</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={18} color={COLORS.accent} />
+          </Pressable>
+
+          {filteredRepos.map((repo) => {
+            const busy = launchingRepoId === repo.id;
+            return (
+              <Pressable
+                key={repo.id}
+                onPress={() => onPickRepo(repo)}
+                disabled={busy}
+                style={({ pressed }) => [styles.opt, pressed && { opacity: 0.9 }]}
+              >
+                <View style={styles.repoIcon}>
+                  <Ionicons
+                    name={repo.isPrivate ? 'lock-closed-outline' : 'git-branch-outline'}
+                    size={17}
+                    color={repo.isPrivate ? COLORS.accent : COLORS.muted}
+                  />
+                </View>
+                <View style={styles.optBody}>
+                  <Text style={styles.optTitle} numberOfLines={1}>
+                    {repo.name}
+                  </Text>
+                  <Text style={styles.optMeta} numberOfLines={1}>
+                    {repo.fullName} · {repo.defaultBranch} · {repo.updatedAt}
+                  </Text>
+                </View>
+                {busy ? (
+                  <ActivityIndicator size="small" color={COLORS.accent} />
+                ) : (
+                  <Text style={styles.openRepo}>Open</Text>
+                )}
+              </Pressable>
+            );
+          })}
+        </View>
+      )}
     </ScrollView>
   );
 }
@@ -269,12 +283,12 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.body,
     fontSize: 16,
     lineHeight: 23,
-    marginBottom: 22,
+    marginBottom: 20,
   },
   row: {
     flexDirection: 'row',
     gap: 8,
-    marginBottom: 14,
+    marginBottom: 12,
   },
   chip: {
     flex: 1,
@@ -304,69 +318,47 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  inlineCard: {
+  seg: {
+    flexDirection: 'row',
+    backgroundColor: COLORS.panel,
+    borderRadius: RADIUS.chip,
+    padding: 4,
+    gap: 4,
+    marginBottom: 14,
+  },
+  segBtn: {
+    flex: 1,
+    paddingVertical: 8,
+    borderRadius: RADIUS.copy,
+    alignItems: 'center',
+  },
+  segOn: {
+    backgroundColor: COLORS.raise,
+  },
+  segText: {
+    color: COLORS.idle,
+    fontFamily: FONTS.bodyMedium,
+    fontSize: 13.5,
+  },
+  segTextOn: {
+    color: COLORS.text,
+  },
+  search: {
+    height: 44,
     backgroundColor: COLORS.panel,
     borderWidth: 1,
     borderColor: COLORS.line,
-    borderRadius: RADIUS.card,
-    padding: 14,
-    gap: 10,
-    marginBottom: 14,
-  },
-  inlineHead: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  inlineLabel: {
-    color: COLORS.muted,
-    fontFamily: FONTS.bodyMedium,
-    fontSize: 13,
-  },
-  inlineLink: {
-    color: COLORS.accent,
-    fontFamily: FONTS.bodyMedium,
-    fontSize: 13,
-  },
-  inputRow: {
-    flexDirection: 'row',
-    gap: 8,
-  },
-  input: {
-    flex: 1,
-    height: 44,
-    backgroundColor: COLORS.bg,
-    borderWidth: 1,
-    borderColor: COLORS.line,
-    borderRadius: RADIUS.cmd,
+    borderRadius: RADIUS.chip,
     color: COLORS.text,
     fontFamily: FONTS.body,
-    fontSize: 14,
-    paddingHorizontal: 12,
-  },
-  inlineBtn: {
-    height: 44,
-    paddingHorizontal: 16,
-    borderRadius: RADIUS.cmd,
-    backgroundColor: COLORS.accent,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  inlineBtnText: {
-    color: COLORS.accentInk,
-    fontFamily: FONTS.headBold,
-    fontSize: 14,
-  },
-  demoLink: {
-    color: COLORS.accent,
-    fontFamily: FONTS.bodyMedium,
-    fontSize: 13,
+    fontSize: 14.5,
+    paddingHorizontal: 14,
   },
   errorBox: {
     backgroundColor: 'rgba(242, 139, 130, 0.14)',
     borderRadius: RADIUS.chip,
     padding: 12,
-    marginBottom: 14,
+    marginBottom: 12,
   },
   errorText: {
     color: COLORS.error,
@@ -411,7 +403,7 @@ const styles = StyleSheet.create({
   optMeta: {
     color: COLORS.muted,
     fontFamily: FONTS.body,
-    fontSize: 14,
+    fontSize: 13.5,
     marginTop: 1,
   },
   state: {
@@ -439,5 +431,60 @@ const styles = StyleSheet.create({
     height: 10,
     borderRadius: 99,
     backgroundColor: COLORS.accent,
+  },
+  newRepoCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: COLORS.panel,
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    borderColor: COLORS.tagBorder,
+    borderRadius: RADIUS.card,
+    padding: 14,
+  },
+  newRepoIcon: {
+    width: 38,
+    height: 38,
+    borderRadius: 11,
+    backgroundColor: COLORS.raise,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  newRepoTitle: {
+    color: COLORS.accent,
+    fontFamily: FONTS.headBold,
+    fontSize: 16,
+  },
+  repoIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    backgroundColor: COLORS.bg,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  openRepo: {
+    color: COLORS.accent,
+    fontFamily: FONTS.bodySemi,
+    fontSize: 13.5,
+  },
+  emptyCard: {
+    backgroundColor: COLORS.panel,
+    borderRadius: RADIUS.card,
+    padding: 20,
+    alignItems: 'center',
+    gap: 6,
+  },
+  emptyTitle: {
+    color: COLORS.text,
+    fontFamily: FONTS.headBold,
+    fontSize: 17,
+  },
+  emptySub: {
+    color: COLORS.muted,
+    fontFamily: FONTS.body,
+    fontSize: 14,
+    textAlign: 'center',
   },
 });

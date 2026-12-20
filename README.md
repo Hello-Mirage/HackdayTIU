@@ -21,7 +21,9 @@ Many developers and students only have a phone, can't pay for cloud IDEs like Re
 ## The 4-Step Flow
 
 1. **Step 1 — Start a GitHub Codespace**
-   - Pick or create a Codespace (via **Demo Mode** or your live **GitHub Personal Access Token** with `codespace` + `repo` scopes) and start it with one tap.
+   - Connect GitHub directly via **Personal Access Token** or **OAuth Device Flow** (8-character browser login code).
+   - Switch between **Codespaces** and **Repos** (searchable list of all your GitHub repos) to pick whichever repo you want to work on.
+   - Tap **`+`** to **create a brand new GitHub repository** (public/private, auto-initialized `main` branch) and optionally spin up a Codespace on it immediately!
 2. **Step 2 — Connect Termux Bridge**
    - Detects whether **Termux** (`com.termux`) and `com.termux.permission.RUN_COMMAND` are ready via our **real Kotlin native module** (`TermuxBridgeModule.kt`).
    - If not installed or set up yet, offers one-tap install (F-Droid) and auto-bootstrap (`openssh`, `gh`, `tmux`, `nodejs-lts`, `allow-external-apps = true`).

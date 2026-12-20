@@ -1,4 +1,4 @@
-import { Codespace, CodespaceState } from '../types';
+import { Codespace, CodespaceState, GitHubRepo } from '../types';
 
 const GITHUB_API = 'https://api.github.com';
 
@@ -18,6 +18,24 @@ interface GitHubCodespaceResponse {
   machine?: {
     display_name?: string;
   };
+}
+
+interface GitHubRepoResponse {
+  id: number;
+  name: string;
+  full_name: string;
+  default_branch?: string;
+  description?: string | null;
+  private: boolean;
+  updated_at?: string;
+}
+
+export interface GitHubDeviceCodeResponse {
+  device_code: string;
+  user_code: string;
+  verification_uri: string;
+  expires_in: number;
+  interval: number;
 }
 
 function normalizeState(raw: string): CodespaceState {
@@ -60,12 +78,36 @@ function mapCodespace(cs: GitHubCodespaceResponse): Codespace {
   };
 }
 
+function mapRepo(repo: GitHubRepoResponse): GitHubRepo {
+  return {
+    id: String(repo.id),
+    name: repo.name,
+    fullName: repo.full_name,
+    defaultBranch: repo.default_branch || 'main',
+    description: repo.description || null,
+    isPrivate: Boolean(repo.private),
+    updatedAt: formatRelativeTime(repo.updated_at),
+    isDemo: false,
+  };
+}
+
 function buildHeaders(token: string) {
   return {
     Accept: 'application/vnd.github+json',
     Authorization: `Bearer ${token.trim()}`,
     'X-GitHub-Api-Version': '2022-11-28',
   };
+}
+
+export async function validateGitHubToken(token: string): Promise<string> {
+  const res = await fetch(`${GITHUB_API}/user`, {
+    headers: buildHeaders(token),
+  });
+  if (!res.ok) {
+    throw new Error(`Invalid GitHub token (${res.status})`);
+  }
+  const user = (await res.json()) as { login: string };
+  return user.login;
 }
 
 export async function fetchGitHubCodespaces(token: string): Promise<Codespace[]> {
@@ -78,6 +120,47 @@ export async function fetchGitHubCodespaces(token: string): Promise<Codespace[]>
   }
   const data = (await res.json()) as { codespaces: GitHubCodespaceResponse[] };
   return (data.codespaces || []).map(mapCodespace);
+}
+
+export async function fetchGitHubRepos(token: string): Promise<GitHubRepo[]> {
+  const res = await fetch(
+    `${GITHUB_API}/user/repos?sort=updated&per_page=40&affiliation=owner,collaborator,organization_member`,
+    {
+      headers: buildHeaders(token),
+    }
+  );
+  if (!res.ok) {
+    const body = await res.text();
+    throw new Error(`Could not load repos (${res.status}): ${body.slice(0, 120)}`);
+  }
+  const repos = (await res.json()) as GitHubRepoResponse[];
+  return (repos || []).map(mapRepo);
+}
+
+export async function createGitHubRepo(
+  token: string,
+  name: string,
+  options: { description?: string; isPrivate?: boolean } = {}
+): Promise<GitHubRepo> {
+  const res = await fetch(`${GITHUB_API}/user/repos`, {
+    method: 'POST',
+    headers: {
+      ...buildHeaders(token),
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      name: name.trim(),
+      description: options.description?.trim() || undefined,
+      private: Boolean(options.isPrivate),
+      auto_init: true, // initializes main branch so Codespace can start immediately
+    }),
+  });
+  if (!res.ok) {
+    const body = await res.text();
+    throw new Error(`Could not create repo (${res.status}): ${body.slice(0, 140)}`);
+  }
+  const created = (await res.json()) as GitHubRepoResponse;
+  return mapRepo(created);
 }
 
 export async function startGitHubCodespace(token: string, name: string): Promise<void> {
@@ -124,13 +207,49 @@ export async function createGitHubCodespace(
   return mapCodespace(created);
 }
 
-export async function validateGitHubToken(token: string): Promise<string> {
-  const res = await fetch(`${GITHUB_API}/user`, {
-    headers: buildHeaders(token),
+/**
+ * Optional GitHub OAuth Device Flow (requires a GitHub OAuth App Client ID
+ * with Device Flow enabled). Allows sign-in via an 8-digit code in the browser.
+ */
+export async function requestGitHubDeviceCode(
+  clientId: string
+): Promise<GitHubDeviceCodeResponse> {
+  const res = await fetch('https://github.com/login/device/code', {
+    method: 'POST',
+    headers: {
+      Accept: 'application/json',
+      'Content-Type': 'application/x-www-form-urlencoded',
+    },
+    body: `client_id=${encodeURIComponent(clientId.trim())}&scope=${encodeURIComponent(
+      'codespace repo read:org'
+    )}`,
   });
   if (!res.ok) {
-    throw new Error(`Invalid GitHub token (${res.status})`);
+    throw new Error(`Device Flow error (${res.status})`);
   }
-  const user = (await res.json()) as { login: string };
-  return user.login;
+  return (await res.json()) as GitHubDeviceCodeResponse;
+}
+
+export async function pollGitHubDeviceToken(
+  clientId: string,
+  deviceCode: string
+): Promise<{ accessToken?: string; pending?: boolean; error?: string }> {
+  const res = await fetch('https://github.com/login/oauth/access_token', {
+    method: 'POST',
+    headers: {
+      Accept: 'application/json',
+      'Content-Type': 'application/x-www-form-urlencoded',
+    },
+    body: `client_id=${encodeURIComponent(clientId.trim())}&device_code=${encodeURIComponent(
+      deviceCode
+    )}&grant_type=urn:ietf:params:oauth:grant-type:device_code`,
+  });
+  const data = (await res.json()) as { access_token?: string; error?: string };
+  if (data.access_token) {
+    return { accessToken: data.access_token };
+  }
+  if (data.error === 'authorization_pending' || data.error === 'slow_down') {
+    return { pending: true };
+  }
+  return { error: data.error || 'Authorization failed' };
 }
