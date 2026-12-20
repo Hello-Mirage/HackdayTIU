@@ -17,6 +17,7 @@ interface Step2TermuxProps {
   connecting: boolean;
   liveOutput: string;
   onRequestPermission: () => void;
+  onOpenBuiltInTerminal: (mode: 'web' | 'ssh') => void;
   onCopyToast: (msg: string) => void;
 }
 
@@ -27,6 +28,7 @@ export function Step2Termux({
   connecting,
   liveOutput,
   onRequestPermission,
+  onOpenBuiltInTerminal,
   onCopyToast,
 }: Step2TermuxProps) {
   const [openKey, setOpenKey] = useState<'install' | 'pkg' | 'ssh' | null>(null);
@@ -82,6 +84,35 @@ export function Step2Termux({
         Runs Termux headlessly in the background with a lasting SSH tunnel to{' '}
         <Text style={styles.bold}>{csName}</Text>.
       </Text>
+
+      {/* Built-in In-App Terminal — ZERO external Termux needed */}
+      <View style={styles.directCard}>
+        <View style={styles.directHead}>
+          <View style={styles.directIcon}>
+            <Ionicons name="terminal" size={19} color={COLORS.accentInk} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.directTitle}>Built-in Terminal (inside app)</Text>
+            <Text style={styles.directSub}>
+              No separate Termux install required. Opens your Codespace or SSH shell right here.
+            </Text>
+          </View>
+        </View>
+        <View style={styles.directBtns}>
+          <Pressable
+            onPress={() => onOpenBuiltInTerminal('web')}
+            style={({ pressed }) => [styles.permBtn, pressed && { opacity: 0.85 }]}
+          >
+            <Text style={styles.permBtnText}>Codespace IDE</Text>
+          </Pressable>
+          <Pressable
+            onPress={() => onOpenBuiltInTerminal('ssh')}
+            style={({ pressed }) => [styles.settingsBtn, pressed && { opacity: 0.8 }]}
+          >
+            <Text style={styles.settingsBtnText}>Direct SSH</Text>
+          </Pressable>
+        </View>
+      </View>
 
       {/* Chain card */}
       <View style={styles.chain}>
@@ -284,6 +315,44 @@ const styles = StyleSheet.create({
   bold: {
     color: COLORS.text,
     fontFamily: FONTS.bodySemi,
+  },
+  directCard: {
+    backgroundColor: COLORS.raise,
+    borderWidth: 1.5,
+    borderColor: COLORS.accent,
+    borderRadius: RADIUS.chain,
+    padding: 16,
+    gap: 13,
+    marginBottom: 14,
+  },
+  directHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  directIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    backgroundColor: COLORS.accent,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  directTitle: {
+    color: COLORS.text,
+    fontFamily: FONTS.headBold,
+    fontSize: 16.5,
+  },
+  directSub: {
+    color: COLORS.muted,
+    fontFamily: FONTS.body,
+    fontSize: 13,
+    lineHeight: 18,
+    marginTop: 1,
+  },
+  directBtns: {
+    flexDirection: 'row',
+    gap: 8,
   },
   chain: {
     backgroundColor: COLORS.panel,

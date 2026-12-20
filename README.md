@@ -51,6 +51,12 @@ Unlike generic clipboard-only wrappers, CodeServer includes a real **Expo Config
 - Copies `TermuxBridgeModule.kt`, `TermuxBridgePackage.kt`, and `TermuxResultReceiver.kt` and registers `TermuxBridgePackage()` in `MainApplication.kt` automatically during `npx expo prebuild`.
 - Dispatches commands **headlessly in the background** (`RUN_COMMAND_BACKGROUND=true`) using Android **`startForegroundService()`** targeting `com.termux.app.RunCommandService`, and streams real `stdout`, `stderr`, and `exitCode` back into CodeServer via a mutable `PendingIntent`!
 - Includes a one-tap **runtime permission request** (`requestPermission()`) + **App settings** shortcut.
+
+## Built-in In-App Terminal (No Termux Required!)
+
+Tap the **Terminal** icon in the top bar (or the card at the top of Step 2) to open a live terminal **directly inside CodeServer**:
+- **Codespace IDE (`WebView`)** — Opens your GitHub Codespace `web_url` (full VS Code + integrated terminal) or any `ttyd` URL right inside the app — zero external apps.
+- **Direct SSH Shell (`DirectSshModule.kt` + `JSch 2.28.9` + `xterm.js`)** — Real interactive ANSI PTY shell inside the app for any SSH server, VPS, tunnel, or local Termux `sshd` (`127.0.0.1:8022`), complete with mobile extra keys (`ESC`, `CTRL`, `TAB`, arrows, `PASTE`, `+ agy`, `+ claude`, `+ codex`).
 - Gracefully falls back to clipboard + Open Termux drawer inside **Expo Go** or **Web preview**.
 
 ---

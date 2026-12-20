@@ -2,6 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const {
   withAndroidManifest,
+  withAppBuildGradle,
   withDangerousMod,
   withMainApplication,
 } = require('expo/config-plugins');
@@ -12,13 +13,15 @@ const NATIVE_PACKAGE_PATH = 'dev/hackdaytiu/codeserver/termux';
 const PACKAGE_IMPORT = 'import dev.hackdaytiu.codeserver.termux.TermuxBridgePackage';
 const RECEIVER_NAME = 'dev.hackdaytiu.codeserver.termux.TermuxResultReceiver';
 const RECEIVER_ACTION = 'dev.hackdaytiu.codeserver.TERMUX_RESULT';
+const JSCH_DEP = 'implementation("com.github.mwiede:jsch:2.28.9")';
 
 /**
  * Expo Config Plugin for CodeServer:
  * 1. Injects com.termux.permission.RUN_COMMAND & <queries> for com.termux
  * 2. Registers TermuxResultReceiver so headless Termux sends stdout/stderr back
- * 3. Copies Kotlin TermuxBridgeModule, TermuxBridgePackage, TermuxResultReceiver
- * 4. Registers TermuxBridgePackage in MainApplication.kt
+ * 3. Copies Kotlin TermuxBridgeModule, DirectSshModule, TermuxBridgePackage, TermuxResultReceiver
+ * 4. Adds mwiede/jsch dependency to app/build.gradle for built-in SSH PTY terminal
+ * 5. Registers TermuxBridgePackage in MainApplication.kt
  */
 module.exports = function withTermuxPermission(config) {
   config = withAndroidManifest(config, (cfg) => {
@@ -74,6 +77,18 @@ module.exports = function withTermuxPermission(config) {
     return cfg;
   });
 
+  config = withAppBuildGradle(config, (cfg) => {
+    let contents = cfg.modResults.contents;
+    if (!contents.includes('com.github.mwiede:jsch')) {
+      contents = contents.replace(
+        /dependencies\s*\{/,
+        `dependencies {\n    ${JSCH_DEP}`
+      );
+    }
+    cfg.modResults.contents = contents;
+    return cfg;
+  });
+
   config = withDangerousMod(config, [
     'android',
     async (cfg) => {
@@ -89,6 +104,7 @@ module.exports = function withTermuxPermission(config) {
       fs.mkdirSync(destDir, { recursive: true });
       for (const file of [
         'TermuxBridgeModule.kt',
+        'DirectSshModule.kt',
         'TermuxBridgePackage.kt',
         'TermuxResultReceiver.kt',
       ]) {

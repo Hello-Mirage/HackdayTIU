@@ -11,6 +11,7 @@ interface StepHeaderProps {
   onSelectStep: (step: FlowStep) => void;
   demoMode: boolean;
   onOpenVoiceSettings: () => void;
+  onOpenTerminal: () => void;
 }
 
 const STEPS: Array<{ step: FlowStep; label: string }> = [
@@ -26,6 +27,7 @@ export function StepHeader({
   onSelectStep,
   demoMode,
   onOpenVoiceSettings,
+  onOpenTerminal,
 }: StepHeaderProps) {
   const handleTap = async (step: FlowStep) => {
     if (step > maxReachedStep) return;
@@ -45,6 +47,13 @@ export function StepHeader({
           <Text style={styles.brandText}>CodeServer</Text>
         </View>
         <View style={styles.headerRight}>
+          <Pressable
+            onPress={onOpenTerminal}
+            accessibilityLabel="Open built-in terminal"
+            style={({ pressed }) => [styles.settingsBtn, pressed && { opacity: 0.75 }]}
+          >
+            <Ionicons name="terminal-outline" size={15} color={COLORS.accent} />
+          </Pressable>
           <Pressable
             onPress={onOpenVoiceSettings}
             accessibilityLabel="Voice settings"

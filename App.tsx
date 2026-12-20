@@ -15,6 +15,7 @@ import { StatusBar } from 'expo-status-bar';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import { BuiltInTerminalModal } from './src/components/BuiltInTerminalModal';
 import { ConnectGitHubModal, CreateRepoModal } from './src/components/GitHubSheets';
 import { PayloadDrawer } from './src/components/PayloadDrawer';
 import { StepHeader } from './src/components/StepHeader';
@@ -48,7 +49,6 @@ import {
   buildRelayPromptCommand,
   dispatchCommandToTermux,
   getTermuxBridgeStatus,
-  openTermuxOrInstall,
   requestTermuxPermission,
   subscribeTermuxResults,
   TermuxDispatchResult,
@@ -99,6 +99,9 @@ function CodeServerApp() {
   const [ghModalVisible, setGhModalVisible] = useState(false);
   const [createRepoVisible, setCreateRepoVisible] = useState(false);
   const [voiceModalVisible, setVoiceModalVisible] = useState(false);
+  const [termModalVisible, setTermModalVisible] = useState(false);
+  const [termMode, setTermMode] = useState<'web' | 'ssh'>('web');
+  const [termPendingCmd, setTermPendingCmd] = useState<string | null>(null);
 
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -544,6 +547,10 @@ function CodeServerApp() {
         onSelectStep={goToStep}
         demoMode={settings.demoMode}
         onOpenVoiceSettings={() => setVoiceModalVisible(true)}
+        onOpenTerminal={() => {
+          setTermMode('web');
+          setTermModalVisible(true);
+        }}
       />
 
       <Animated.View
@@ -577,6 +584,10 @@ function CodeServerApp() {
             connecting={connecting}
             liveOutput={liveOutput}
             onRequestPermission={handleRequestTermuxPermission}
+            onOpenBuiltInTerminal={(m) => {
+              setTermMode(m);
+              setTermModalVisible(true);
+            }}
             onCopyToast={showToast}
           />
         ) : null}
@@ -608,7 +619,10 @@ function CodeServerApp() {
             onChangePrompt={setPrompt}
             onOpenVoiceSettings={() => setVoiceModalVisible(true)}
             onRefreshOutput={handleRefreshShellOutput}
-            onOpenTermux={() => openTermuxOrInstall()}
+            onOpenTermux={() => {
+              setTermMode('ssh');
+              setTermModalVisible(true);
+            }}
             onToast={showToast}
             onInspectHistory={(item) =>
               openDrawer(`${AGENT_MAP[item.agentId].name} prompt`, {
@@ -681,6 +695,16 @@ function CodeServerApp() {
         demoMode={settings.demoMode}
         onClose={() => setCreateRepoVisible(false)}
         onCreateRepo={handleCreateRepo}
+      />
+
+      <BuiltInTerminalModal
+        visible={termModalVisible}
+        initialMode={termMode}
+        codespace={selectedCodespace}
+        pendingCommand={termPendingCmd}
+        onClearPendingCommand={() => setTermPendingCmd(null)}
+        onClose={() => setTermModalVisible(false)}
+        onToast={showToast}
       />
 
       <VoiceSettingsModal
