@@ -34,9 +34,12 @@ Many developers and students only have a phone, can't pay for cloud IDEs like Re
      - **Antigravity CLI:** `curl -fsSL https://antigravity.google/cli/install.sh | bash`
      - **Claude Code:** `curl -fsSL https://claude.ai/install.sh | bash`
      - **Codex CLI:** `npm install -g @openai/codex`
-4. **Step 4 — Prompt Studio**
+4. **Step 4 — Prompt Studio + Voice**
    - A clean, centered text box where you simply **tell your agent what to build**.
    - Sends the prompt straight through **Termux Bridge → open agent shell (`tmux send-keys`) → GitHub Codespace via SSH**!
+   - Tap the **Mic** icon (or the mic settings button in the top bar) to configure:
+     - **Offline Whisper Small** — downloadable `ggml-small.bin` / `ggml-small.en.bin` (~466 MB) with live progress bar, cancel, and delete support.
+     - **Gemini API + Latest Gemini TTS** — cloud voice transcription (`gemini-2.5-flash`) and expressive WAV read-back using **`gemini-3.8-flash-tts`** or **`gemini-3.8-flash-lite-tts`** (voices: `Kore`, `Puck`, `Zephyr`, `Charon`, `Aoede`, `Fenrir`).
 
 ---
 

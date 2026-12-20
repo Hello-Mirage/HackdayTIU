@@ -1,5 +1,13 @@
+import { Ionicons } from '@expo/vector-icons';
+import {
+  RecordingPresets,
+  requestRecordingPermissionsAsync,
+  setAudioModeAsync,
+  useAudioRecorder,
+} from 'expo-audio';
 import React, { useState } from 'react';
 import {
+  ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -10,8 +18,13 @@ import {
   View,
 } from 'react-native';
 import { AGENT_MAP, QUICK_PROMPTS } from '../data/catalog';
+import {
+  getWhisperModelStatus,
+  speakWithGeminiTts,
+  transcribeWithGemini,
+} from '../services/voice';
 import { COLORS, FONTS, RADIUS } from '../theme/tokens';
-import { AgentId, Codespace, PromptHistoryItem } from '../types';
+import { AgentId, Codespace, PromptHistoryItem, VoiceSettings } from '../types';
 
 interface Step4PromptProps {
   codespace: Codespace | null;
@@ -19,8 +32,11 @@ interface Step4PromptProps {
   installAll: boolean;
   prompt: string;
   history: PromptHistoryItem[];
+  voice: VoiceSettings;
   onChangePrompt: (text: string) => void;
   onInspectHistory: (item: PromptHistoryItem) => void;
+  onOpenVoiceSettings: () => void;
+  onToast: (msg: string) => void;
 }
 
 export function Step4Prompt({
@@ -29,12 +45,108 @@ export function Step4Prompt({
   installAll,
   prompt,
   history,
+  voice,
   onChangePrompt,
   onInspectHistory,
+  onOpenVoiceSettings,
+  onToast,
 }: Step4PromptProps) {
   const [focused, setFocused] = useState(false);
+  const [recording, setRecording] = useState(false);
+  const [transcribing, setTranscribing] = useState(false);
+  const [speaking, setSpeaking] = useState(false);
+
+  const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
+
   const csName = codespace?.displayName || 'HackdayTIU';
   const agentName = installAll ? 'your agents' : AGENT_MAP[selectedAgent].name;
+
+  const handleMicPress = async () => {
+    if (recording) {
+      setRecording(false);
+      setTranscribing(true);
+      try {
+        await recorder.stop();
+        const uri = recorder.uri;
+        if (!uri) {
+          onToast('No recording captured');
+          return;
+        }
+        if (voice.engine === 'whisper') {
+          const model = getWhisperModelStatus(voice.whisperVariant);
+          if (!model.exists) {
+            onToast('Download Whisper Small in Voice settings');
+            onOpenVoiceSettings();
+            return;
+          }
+          onToast('Whisper Small saved on device (run via Termux whisper.cpp)');
+          return;
+        }
+        const text = await transcribeWithGemini(voice.geminiApiKey, uri);
+        onChangePrompt(prompt.trim() ? `${prompt.trim()} ${text}` : text);
+        onToast('Transcribed with Gemini');
+      } catch (err) {
+        onToast(err instanceof Error ? err.message : 'Voice transcription failed');
+      } finally {
+        setTranscribing(false);
+      }
+      return;
+    }
+
+    if (voice.engine === 'gemini' && !voice.geminiApiKey.trim()) {
+      onToast('Add your Gemini API key first');
+      onOpenVoiceSettings();
+      return;
+    }
+    if (voice.engine === 'whisper' && !getWhisperModelStatus(voice.whisperVariant).exists) {
+      onToast('Download Whisper Small first');
+      onOpenVoiceSettings();
+      return;
+    }
+
+    try {
+      const perm = await requestRecordingPermissionsAsync();
+      if (!perm.granted) {
+        onToast('Microphone permission denied');
+        return;
+      }
+      await setAudioModeAsync({
+        allowsRecording: true,
+        playsInSilentMode: true,
+      });
+      await recorder.prepareToRecordAsync();
+      recorder.record();
+      setRecording(true);
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Could not start recording');
+    }
+  };
+
+  const handleSpeak = async () => {
+    const text = prompt.trim();
+    if (!text) {
+      onToast('Write a prompt first');
+      return;
+    }
+    if (!voice.geminiApiKey.trim()) {
+      onToast('Add your Gemini API key for TTS');
+      onOpenVoiceSettings();
+      return;
+    }
+    setSpeaking(true);
+    try {
+      await speakWithGeminiTts({
+        apiKey: voice.geminiApiKey,
+        model: voice.geminiTtsModel,
+        voice: voice.geminiTtsVoice,
+        text,
+      });
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Gemini TTS failed');
+    } finally {
+      setSpeaking(false);
+    }
+  };
 
   return (
     <KeyboardAvoidingView
@@ -53,17 +165,68 @@ export function Step4Prompt({
           <Text style={styles.bold}>{csName}</Text>.
         </Text>
 
-        <TextInput
-          value={prompt}
-          onChangeText={onChangePrompt}
-          onFocus={() => setFocused(true)}
-          onBlur={() => setFocused(false)}
-          placeholder="Describe the task, or start from an idea below"
-          placeholderTextColor={COLORS.idle}
-          multiline
-          textAlignVertical="top"
-          style={[styles.textarea, focused && styles.textareaFocused]}
-        />
+        <View style={[styles.box, focused && styles.boxFocused]}>
+          <TextInput
+            value={prompt}
+            onChangeText={onChangePrompt}
+            onFocus={() => setFocused(true)}
+            onBlur={() => setFocused(false)}
+            placeholder="Describe the task, speak it, or pick an idea below"
+            placeholderTextColor={COLORS.idle}
+            multiline
+            textAlignVertical="top"
+            style={styles.textarea}
+          />
+
+          <View style={styles.toolbar}>
+            <Pressable
+              onPress={onOpenVoiceSettings}
+              style={({ pressed }) => [styles.enginePill, pressed && { opacity: 0.78 }]}
+            >
+              <Text style={styles.engineText}>
+                {voice.engine === 'whisper' ? 'Whisper Small' : `Gemini · ${voice.geminiTtsVoice}`}
+              </Text>
+            </Pressable>
+
+            <View style={styles.toolBtns}>
+              {voice.geminiTtsEnabled ? (
+                <Pressable
+                  onPress={handleSpeak}
+                  disabled={speaking}
+                  accessibilityLabel="Read prompt with Gemini TTS"
+                  style={({ pressed }) => [styles.toolBtn, pressed && { opacity: 0.8 }]}
+                >
+                  {speaking ? (
+                    <ActivityIndicator size="small" color={COLORS.accent} />
+                  ) : (
+                    <Ionicons name="volume-high-outline" size={18} color={COLORS.muted} />
+                  )}
+                </Pressable>
+              ) : null}
+
+              <Pressable
+                onPress={handleMicPress}
+                disabled={transcribing}
+                accessibilityLabel={recording ? 'Stop recording' : 'Voice input'}
+                style={({ pressed }) => [
+                  styles.micBtn,
+                  recording && styles.micBtnRecording,
+                  pressed && { opacity: 0.85 },
+                ]}
+              >
+                {transcribing ? (
+                  <ActivityIndicator size="small" color={COLORS.accentInk} />
+                ) : (
+                  <Ionicons
+                    name={recording ? 'stop' : 'mic'}
+                    size={17}
+                    color={recording ? COLORS.text : COLORS.accentInk}
+                  />
+                )}
+              </Pressable>
+            </View>
+          </View>
+        </View>
 
         <View style={styles.sug}>
           {QUICK_PROMPTS.map((idea) => (
@@ -130,21 +293,67 @@ const styles = StyleSheet.create({
     color: COLORS.text,
     fontFamily: FONTS.bodySemi,
   },
-  textarea: {
-    minHeight: 150,
+  box: {
     backgroundColor: COLORS.panel,
-    color: COLORS.text,
     borderWidth: 1.5,
     borderColor: COLORS.line,
     borderRadius: RADIUS.card,
     padding: 14,
+    gap: 10,
+    marginBottom: 12,
+  },
+  boxFocused: {
+    borderColor: COLORS.accent,
+  },
+  textarea: {
+    minHeight: 124,
+    color: COLORS.text,
     fontFamily: FONTS.body,
     fontSize: 16,
     lineHeight: 24,
-    marginBottom: 12,
   },
-  textareaFocused: {
-    borderColor: COLORS.accent,
+  toolbar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  enginePill: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: RADIUS.pill,
+    backgroundColor: COLORS.bg,
+    borderWidth: 1,
+    borderColor: COLORS.line,
+  },
+  engineText: {
+    color: COLORS.muted,
+    fontFamily: FONTS.bodyMedium,
+    fontSize: 12,
+  },
+  toolBtns: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  toolBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 99,
+    backgroundColor: COLORS.raise,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  micBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 99,
+    backgroundColor: COLORS.accent,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  micBtnRecording: {
+    backgroundColor: '#c94a42',
   },
   sug: {
     flexDirection: 'row',

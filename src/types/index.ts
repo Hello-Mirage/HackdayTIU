@@ -66,6 +66,20 @@ export interface PromptHistoryItem {
   statusLabel: string;
 }
 
+export type VoiceEngine = 'whisper' | 'gemini';
+export type WhisperVariant = 'multilingual' | 'english';
+export type GeminiTtsModel = 'gemini-3.8-flash-tts' | 'gemini-3.8-flash-lite-tts';
+export type GeminiTtsVoice = 'Kore' | 'Puck' | 'Zephyr' | 'Charon' | 'Aoede' | 'Fenrir';
+
+export interface VoiceSettings {
+  engine: VoiceEngine;
+  whisperVariant: WhisperVariant;
+  geminiApiKey: string;
+  geminiTtsEnabled: boolean;
+  geminiTtsModel: GeminiTtsModel;
+  geminiTtsVoice: GeminiTtsVoice;
+}
+
 export interface AppSettings {
   githubToken: string;
   demoMode: boolean;
@@ -75,4 +89,5 @@ export interface AppSettings {
   installAllAgents: boolean;
   installedAgents: Record<AgentId, boolean>;
   currentStep: FlowStep;
+  voice: VoiceSettings;
 }

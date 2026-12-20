@@ -17,6 +17,14 @@ export const DEFAULT_SETTINGS: AppSettings = {
     codex: false,
   },
   currentStep: 1,
+  voice: {
+    engine: 'gemini',
+    whisperVariant: 'multilingual',
+    geminiApiKey: '',
+    geminiTtsEnabled: false,
+    geminiTtsModel: 'gemini-3.8-flash-tts',
+    geminiTtsVoice: 'Kore',
+  },
 };
 
 export async function loadSettings(): Promise<AppSettings> {
@@ -30,6 +38,10 @@ export async function loadSettings(): Promise<AppSettings> {
       installedAgents: {
         ...DEFAULT_SETTINGS.installedAgents,
         ...(parsed.installedAgents || {}),
+      },
+      voice: {
+        ...DEFAULT_SETTINGS.voice,
+        ...(parsed.voice || {}),
       },
     };
   } catch {

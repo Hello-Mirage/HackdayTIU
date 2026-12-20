@@ -29,7 +29,8 @@
     },
     "plugins": [
       "./plugins/withTermuxPermission.js",
-      "expo-font"
+      "expo-font",
+      "expo-audio"
     ]
   }
 }

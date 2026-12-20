@@ -19,6 +19,7 @@ import { ConnectGitHubModal, CreateRepoModal } from './src/components/GitHubShee
 import { PayloadDrawer } from './src/components/PayloadDrawer';
 import { StepHeader } from './src/components/StepHeader';
 import { Toast } from './src/components/Toast';
+import { VoiceSettingsModal } from './src/components/VoiceSettingsModal';
 import { AGENT_MAP, DEMO_CODESPACES, DEMO_REPOS } from './src/data/catalog';
 import { Step1Codespace } from './src/screens/Step1Codespace';
 import { Step2Termux } from './src/screens/Step2Termux';
@@ -91,6 +92,7 @@ function CodeServerApp() {
 
   const [ghModalVisible, setGhModalVisible] = useState(false);
   const [createRepoVisible, setCreateRepoVisible] = useState(false);
+  const [voiceModalVisible, setVoiceModalVisible] = useState(false);
 
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -494,6 +496,7 @@ function CodeServerApp() {
         maxReachedStep={maxReachedStep}
         onSelectStep={goToStep}
         demoMode={settings.demoMode}
+        onOpenVoiceSettings={() => setVoiceModalVisible(true)}
       />
 
       <Animated.View
@@ -550,7 +553,10 @@ function CodeServerApp() {
             installAll={settings.installAllAgents}
             prompt={prompt}
             history={history}
+            voice={settings.voice}
             onChangePrompt={setPrompt}
+            onOpenVoiceSettings={() => setVoiceModalVisible(true)}
+            onToast={showToast}
             onInspectHistory={(item) =>
               openDrawer(`${AGENT_MAP[item.agentId].name} prompt`, {
                 dispatched: item.dispatched,
@@ -621,6 +627,14 @@ function CodeServerApp() {
         demoMode={settings.demoMode}
         onClose={() => setCreateRepoVisible(false)}
         onCreateRepo={handleCreateRepo}
+      />
+
+      <VoiceSettingsModal
+        visible={voiceModalVisible}
+        voice={settings.voice}
+        onChange={(voice) => updateSettings({ ...settings, voice })}
+        onClose={() => setVoiceModalVisible(false)}
+        onToast={showToast}
       />
 
       <PayloadDrawer

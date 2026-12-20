@@ -1,3 +1,4 @@
+import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
@@ -9,6 +10,7 @@ interface StepHeaderProps {
   maxReachedStep: FlowStep;
   onSelectStep: (step: FlowStep) => void;
   demoMode: boolean;
+  onOpenVoiceSettings: () => void;
 }
 
 const STEPS: Array<{ step: FlowStep; label: string }> = [
@@ -23,6 +25,7 @@ export function StepHeader({
   maxReachedStep,
   onSelectStep,
   demoMode,
+  onOpenVoiceSettings,
 }: StepHeaderProps) {
   const handleTap = async (step: FlowStep) => {
     if (step > maxReachedStep) return;
@@ -41,10 +44,19 @@ export function StepHeader({
           <View style={styles.brandDot} />
           <Text style={styles.brandText}>CodeServer</Text>
         </View>
-        <View style={[styles.tag, !demoMode && styles.tagLive]}>
-          <Text style={[styles.tagText, !demoMode && styles.tagTextLive]}>
-            {demoMode ? 'Demo' : 'Live'}
-          </Text>
+        <View style={styles.headerRight}>
+          <Pressable
+            onPress={onOpenVoiceSettings}
+            accessibilityLabel="Voice settings"
+            style={({ pressed }) => [styles.settingsBtn, pressed && { opacity: 0.75 }]}
+          >
+            <Ionicons name="mic-outline" size={16} color={COLORS.muted} />
+          </Pressable>
+          <View style={[styles.tag, !demoMode && styles.tagLive]}>
+            <Text style={[styles.tagText, !demoMode && styles.tagTextLive]}>
+              {demoMode ? 'Demo' : 'Live'}
+            </Text>
+          </View>
         </View>
       </View>
 
@@ -110,6 +122,21 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.headBold,
     fontSize: 20,
     letterSpacing: -0.3,
+  },
+  headerRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  settingsBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: RADIUS.copy,
+    borderWidth: 1,
+    borderColor: COLORS.line,
+    backgroundColor: COLORS.panel,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   tag: {
     borderWidth: 1,
