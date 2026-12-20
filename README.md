@@ -52,11 +52,13 @@ Unlike generic clipboard-only wrappers, CodeServer includes a real **Expo Config
 - Dispatches commands **headlessly in the background** (`RUN_COMMAND_BACKGROUND=true`) using Android **`startForegroundService()`** targeting `com.termux.app.RunCommandService`, and streams real `stdout`, `stderr`, and `exitCode` back into CodeServer via a mutable `PendingIntent`!
 - Includes a one-tap **runtime permission request** (`requestPermission()`) + **App settings** shortcut.
 
-## Built-in In-App Terminal (No Termux Required!)
+## Built-in In-App Terminal & Bundled `gh` CLI (No Termux Required!)
 
-Tap the **Terminal** icon in the top bar (or the card at the top of Step 2) to open a live terminal **directly inside CodeServer**:
-- **Codespace IDE (`WebView`)** — Opens your GitHub Codespace `web_url` (full VS Code + integrated terminal) or any `ttyd` URL right inside the app — zero external apps.
-- **Direct SSH Shell (`DirectSshModule.kt` + `JSch 2.28.9` + `xterm.js`)** — Real interactive ANSI PTY shell inside the app for any SSH server, VPS, tunnel, or local Termux `sshd` (`127.0.0.1:8022`), complete with mobile extra keys (`ESC`, `CTRL`, `TAB`, arrows, `PASTE`, `+ agy`, `+ claude`, `+ codex`).
+CodeServer **`v1.3.0`** cross-compiles the official **GitHub CLI (`cli/cli`)** into `jniLibs/arm64-v8a/libgh.so` right inside GitHub Actions and loads it via **`GhTunnelModule.kt`** (with `useLegacyPackaging = true` so Android 10+ allows executing it from `nativeLibraryDir`, authenticated via `GH_TOKEN` — zero `gh auth login`, zero Termux!).
+
+Tap the **Terminal** icon in the top bar (or the card in Step 2) to open a live terminal **directly inside CodeServer**:
+- **Open Codespace (`WebView`)** — Opens your GitHub Codespace `web_url` (full VS Code + integrated terminal) or any `ttyd` URL right inside the app — zero external apps.
+- **Start SSH (`GhTunnelModule.kt` + `DirectSshModule.kt` + `JSch 2.28.9` + `xterm.js`)** — Real interactive ANSI PTY shell inside the app with mobile extra keys (`ESC`, `CTRL`, `TAB`, arrows, `PASTE`, `+ agy`, `+ claude`, `+ codex`).
 - Gracefully falls back to clipboard + Open Termux drawer inside **Expo Go** or **Web preview**.
 
 ---

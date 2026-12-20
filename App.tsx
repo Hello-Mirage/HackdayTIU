@@ -42,8 +42,13 @@ import {
   saveSettings,
 } from './src/services/storage';
 import {
+  getGhEmbeddedStatus,
+  startEmbeddedGhTunnel,
+  subscribeGhTunnel,
+  type GhEmbeddedStatus,
+} from './src/services/ghEmbedded';
+import {
   buildCapturePaneCommand,
-  buildConnectTermuxCommand,
   buildInstallAllAgentsCommand,
   buildInstallAndOpenAgentCommand,
   buildRelayPromptCommand,
@@ -84,6 +89,11 @@ function CodeServerApp() {
     installed: false,
     hasPermission: false,
     platform: 'android',
+  });
+  const [ghStatus, setGhStatus] = useState<GhEmbeddedStatus>({
+    bundled: false,
+    path: '',
+    tunnelRunning: false,
   });
 
   const [loading, setLoading] = useState(false);
@@ -136,10 +146,11 @@ function CodeServerApp() {
   useEffect(() => {
     let mounted = true;
     (async () => {
-      const [loadedSettings, loadedHistory, status] = await Promise.all([
+      const [loadedSettings, loadedHistory, status, bundledGh] = await Promise.all([
         loadSettings(),
         loadPromptHistory(),
         getTermuxBridgeStatus(),
+        getGhEmbeddedStatus(),
       ]);
       if (!mounted) return;
       setSettings(loadedSettings);
@@ -147,6 +158,7 @@ function CodeServerApp() {
       setPaired(loadedSettings.termuxConnected);
       setHistory(loadedHistory);
       setBridgeStatus(status);
+      setGhStatus(bundledGh);
 
       if (!loadedSettings.demoMode && loadedSettings.githubToken) {
         try {
@@ -192,8 +204,50 @@ function CodeServerApp() {
         showToast(`Termux exited (${evt.exitCode})`);
       }
     });
-    return unsubscribe;
+    const unsubGh = subscribeGhTunnel({
+      onOutput: (line) => {
+        setLiveOutput((prev) => (prev ? `${prev}\n${line}` : line).slice(-1600));
+      },
+      onClosed: (line) => {
+        setGhStatus((prev) => ({ ...prev, tunnelRunning: false }));
+        setLiveOutput((prev) => (prev ? `${prev}\n[gh] ${line}` : `[gh] ${line}`).slice(-1600));
+      },
+    });
+    return () => {
+      unsubscribe();
+      unsubGh();
+    };
   }, [showToast]);
+
+  const handleStartEmbeddedTunnel = async () => {
+    if (!selectedCodespace) {
+      showToast('Pick a Codespace first');
+      return;
+    }
+    setConnecting(true);
+    setLiveOutput('[gh] Starting bundled libgh.so tunnel…');
+    try {
+      await startEmbeddedGhTunnel({
+        codespaceName: selectedCodespace.name,
+        remotePort: 2222,
+        localPort: 2222,
+        ghToken: settings.githubToken || undefined,
+      });
+      setGhStatus((prev) => ({ ...prev, tunnelRunning: true }));
+      setPaired(true);
+      showToast('Built-in gh tunnel started');
+      setTermMode('ssh');
+      setTermModalVisible(true);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Could not start gh tunnel.';
+      setLiveOutput(`[gh error] ${msg}`);
+      showToast(msg);
+      setTermMode('web');
+      setTermModalVisible(true);
+    } finally {
+      setConnecting(false);
+    }
+  };
 
   const handleRequestTermuxPermission = async () => {
     const granted = await requestTermuxPermission();
@@ -425,22 +479,6 @@ function CodeServerApp() {
     }
 
     if (step === 2) {
-      if (!paired) {
-        setConnecting(true);
-        setShellRunning(true);
-        const cmd = buildConnectTermuxCommand(selectedCodespace?.name || 'HackdayTIU');
-        const result = await dispatchCommandToTermux(cmd, true);
-        setConnecting(false);
-        setPaired(true);
-        updateSettings({ ...settings, termuxConnected: true });
-        if (result.dispatched) {
-          showToast('Running headlessly in Termux');
-        } else {
-          setShellRunning(false);
-          openDrawer('Connect Termux & SSH', result);
-        }
-        return;
-      }
       goToStep(3);
       return;
     }
@@ -526,11 +564,7 @@ function CodeServerApp() {
         ? `Use ${csLabel}`
         : 'Create a new repo'
       : settings.currentStep === 2
-      ? connecting
-        ? 'Connecting…'
-        : paired
-        ? 'Continue'
-        : 'Connect Termux and SSH'
+      ? 'Continue to agents'
       : settings.currentStep === 3
       ? settings.installAllAgents
         ? 'Install all three'
@@ -579,11 +613,13 @@ function CodeServerApp() {
         {settings.currentStep === 2 ? (
           <Step2Termux
             codespace={selectedCodespace}
+            ghStatus={ghStatus}
             bridgeStatus={bridgeStatus}
             paired={paired}
             connecting={connecting}
             liveOutput={liveOutput}
             onRequestPermission={handleRequestTermuxPermission}
+            onStartEmbeddedTunnel={handleStartEmbeddedTunnel}
             onOpenBuiltInTerminal={(m) => {
               setTermMode(m);
               setTermModalVisible(true);

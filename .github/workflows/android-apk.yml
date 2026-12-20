@@ -30,6 +30,12 @@ jobs:
           distribution: temurin
           java-version: 21
 
+      - name: Set up Go (for bundled gh CLI)
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.24'
+          cache: false
+
       - name: Setup Gradle cache
         uses: gradle/actions/setup-gradle@v4
 
@@ -44,6 +50,18 @@ jobs:
           CI: '1'
           EXPO_NO_TELEMETRY: '1'
         run: npx expo prebuild --platform android --clean
+
+      - name: Cross-compile GitHub CLI (libgh.so) for Android arm64
+        run: |
+          mkdir -p android/app/src/main/jniLibs/arm64-v8a
+          git clone --depth 1 https://github.com/cli/cli.git /tmp/gh-cli
+          cd /tmp/gh-cli
+          if ! CGO_ENABLED=0 GOOS=android GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o "$GITHUB_WORKSPACE/android/app/src/main/jniLibs/arm64-v8a/libgh.so" ./cmd/gh; then
+            echo "GOOS=android build failed, falling back to static GOOS=linux arm64"
+            CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o "$GITHUB_WORKSPACE/android/app/src/main/jniLibs/arm64-v8a/libgh.so" ./cmd/gh
+          fi
+          chmod +x "$GITHUB_WORKSPACE/android/app/src/main/jniLibs/arm64-v8a/libgh.so"
+          ls -lh "$GITHUB_WORKSPACE/android/app/src/main/jniLibs/arm64-v8a/libgh.so"
 
       - name: Build standalone Release APK
         working-directory: android
@@ -70,13 +88,9 @@ jobs:
           body: |
             Standalone Android APK for **CodeServer** — built at **HackdayTIU** on a phone using **Antigravity CLI (`agy`)**.
 
-            ### Install Instructions
-            1. Download **`CodeServer.apk`** below and install it on Android.
-            2. Install **Termux** from [F-Droid](https://f-droid.org/packages/com.termux/) (not Play Store).
-            3. Inside Android Settings → Apps → CodeServer → Permissions, enable **Run commands in Termux environment**.
-            4. Inside Termux, run:
-               ```bash
-               pkg install -y openssh gh tmux nodejs && echo "allow-external-apps=true" >> ~/.termux/termux.properties
-               gh auth login --web --scopes codespace,repo,read:org
-               ```
+            ### What's inside ${{ github.ref_name }}
+            - **Zero-Termux Built-in Experience**: Bundled **`libgh.so`** (GitHub CLI cross-compiled for Android `arm64-v8a`) + embedded **Codespace IDE (`WebView`)** + native **`JSch` SSH PTY + `xterm.js` terminal**.
+            - **Direct GitHub**: Connect GitHub, browse/search repos, create a new repo & spin up a Codespace in one flow.
+            - **Voice Input**: Downloadable offline **Whisper Small** + latest **Gemini 3.8 TTS** (`gemini-3.8-flash-tts`).
+            - **Optional Advanced Mode**: Headless **Termux** bridge (`startForegroundService()` + `PendingIntent` live output).
           files: release-assets/CodeServer.apk

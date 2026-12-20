@@ -9,7 +9,8 @@ class TermuxBridgePackage : ReactPackage {
     override fun createNativeModules(reactContext: ReactApplicationContext): List<NativeModule> {
         return listOf(
             TermuxBridgeModule(reactContext),
-            DirectSshModule(reactContext)
+            DirectSshModule(reactContext),
+            GhTunnelModule(reactContext)
         )
     }
 
