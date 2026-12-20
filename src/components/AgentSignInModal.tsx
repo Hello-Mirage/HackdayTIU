@@ -10,16 +10,21 @@ import {
   View,
 } from 'react-native';
 import { AGENT_MAP } from '../data/catalog';
+import { openTermuxOrInstall } from '../services/termux';
 import { COLORS, FONTS, RADIUS } from '../theme/tokens';
-import { AgentAuthSettings, AgentId } from '../types';
+import { AgentAuthSettings, AgentId, TermuxBridgeStatus } from '../types';
 
 interface AgentSignInModalProps {
   visible: boolean;
   agentId: AgentId;
   auth: AgentAuthSettings;
   geminiApiKey: string;
+  githubReady: boolean;
+  bridgeStatus: TermuxBridgeStatus;
+  onRequestPermission: () => void;
+  onOpenConnectGitHub: () => void;
   onSaveAuth: (next: AgentAuthSettings, geminiKey?: string) => void;
-  onStartLoginInShell: (agentId: AgentId) => void;
+  onStartLoginInShell: (agentId: AgentId, apiKeyOverride?: string) => void;
   onClose: () => void;
 }
 
@@ -35,28 +40,28 @@ const META: Record<
   }
 > = {
   antigravity: {
-    subtitle: 'Sign in with your Google account in the browser, or save a Gemini API key.',
+    subtitle: 'CodeServer injects your setup & launches Google sign-in right inside Termux.',
     keyLabel: 'GEMINI_API_KEY (optional)',
     keyPlaceholder: 'AIza...',
     keyUrl: 'https://aistudio.google.com/apikey',
     keyUrlLabel: 'Get Google AI key ↗',
-    loginNote: 'Launching agy opens the interactive Google sign-in link/code inside the terminal.',
+    loginNote: 'Auto-installs agy if missing, passes your GitHub token, and starts sign-in.',
   },
   claude: {
-    subtitle: 'Sign in with your Claude account (Pro/Max/Team/Console) or use an API key.',
+    subtitle: 'CodeServer injects your setup & launches Claude sign-in right inside Termux.',
     keyLabel: 'ANTHROPIC_API_KEY (optional)',
     keyPlaceholder: 'sk-ant-...',
     keyUrl: 'https://console.anthropic.com/settings/keys',
     keyUrlLabel: 'Get Anthropic key ↗',
-    loginNote: 'Launching claude lets you sign in via browser or automatically uses your saved API key.',
+    loginNote: 'Auto-installs claude if missing, saves any API key, and opens sign-in.',
   },
   codex: {
-    subtitle: 'Sign in with your ChatGPT account or use an OpenAI API key.',
+    subtitle: 'CodeServer injects your setup & launches ChatGPT/Codex sign-in right inside Termux.',
     keyLabel: 'OPENAI_API_KEY (optional)',
     keyPlaceholder: 'sk-...',
     keyUrl: 'https://platform.openai.com/api-keys',
     keyUrlLabel: 'Get OpenAI key ↗',
-    loginNote: 'Launching codex lets you sign in with ChatGPT or automatically uses your saved API key.',
+    loginNote: 'Auto-installs codex if missing, saves any API key, and opens sign-in.',
   },
 };
 
@@ -65,13 +70,16 @@ export function AgentSignInModal({
   agentId,
   auth,
   geminiApiKey,
+  githubReady,
+  bridgeStatus,
+  onRequestPermission,
+  onOpenConnectGitHub,
   onSaveAuth,
   onStartLoginInShell,
   onClose,
 }: AgentSignInModalProps) {
   const agent = AGENT_MAP[agentId];
   const info = META[agentId];
-
   const [keyDraft, setKeyDraft] = useState('');
 
   useEffect(() => {
@@ -81,29 +89,71 @@ export function AgentSignInModal({
     else setKeyDraft(geminiApiKey);
   }, [agentId, auth.anthropicApiKey, auth.openaiApiKey, geminiApiKey, visible]);
 
-  const handleSave = () => {
-    const clean = keyDraft.trim();
-    const nextAuth: AgentAuthSettings = {
+  const termuxReady = bridgeStatus.installed && bridgeStatus.hasPermission;
+  const isSignedIn = Boolean(auth.signedIn[agentId]);
+
+  const buildNextAuth = (markSignedIn?: boolean, keyVal?: string): AgentAuthSettings => {
+    const clean = (keyVal ?? keyDraft).trim();
+    return {
       ...auth,
       anthropicApiKey: agentId === 'claude' ? clean : auth.anthropicApiKey,
       openaiApiKey: agentId === 'codex' ? clean : auth.openaiApiKey,
       signedIn: {
         ...auth.signedIn,
-        [agentId]: Boolean(clean) || auth.signedIn[agentId],
+        [agentId]: markSignedIn ?? auth.signedIn[agentId],
       },
     };
-    onSaveAuth(nextAuth, agentId === 'antigravity' ? clean : undefined);
-    onClose();
   };
 
-  const handleBrowserLogin = () => {
-    onSaveAuth({
-      ...auth,
-      signedIn: { ...auth.signedIn, [agentId]: true },
-    });
-    onClose();
-    onStartLoginInShell(agentId);
+  const handleSaveAndPush = () => {
+    const clean = keyDraft.trim();
+    const nextAuth = buildNextAuth(Boolean(clean) || isSignedIn, clean);
+    onSaveAuth(nextAuth, agentId === 'antigravity' ? clean : undefined);
+    if (clean) {
+      onClose();
+      onStartLoginInShell(agentId, clean);
+    } else {
+      onClose();
+    }
   };
+
+  const handleAutoLogin = () => {
+    if (!githubReady) {
+      onClose();
+      onOpenConnectGitHub();
+      return;
+    }
+    if (!bridgeStatus.installed) {
+      openTermuxOrInstall();
+      return;
+    }
+    if (!bridgeStatus.hasPermission) {
+      onRequestPermission();
+      return;
+    }
+    const clean = keyDraft.trim();
+    if (clean) {
+      onSaveAuth(
+        buildNextAuth(true, clean),
+        agentId === 'antigravity' ? clean : undefined
+      );
+    }
+    // Do NOT falsely mark signedIn=true before the user actually completes browser sign-in
+    onClose();
+    onStartLoginInShell(agentId, clean || undefined);
+  };
+
+  const handleToggleSignedIn = () => {
+    onSaveAuth(buildNextAuth(!isSignedIn));
+  };
+
+  const primaryLabel = !githubReady
+    ? 'Connect GitHub first'
+    : !bridgeStatus.installed
+    ? 'Install F-Droid Termux'
+    : !bridgeStatus.hasPermission
+    ? 'Allow CodeServer in Termux'
+    : `Auto-sign in via Termux (${agent.binary})`;
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
@@ -126,12 +176,39 @@ export function AgentSignInModal({
 
           <Text style={styles.sub}>{info.subtitle}</Text>
 
+          <View style={styles.readinessRow}>
+            <View style={[styles.chip, githubReady && styles.chipOk]}>
+              <Ionicons
+                name={githubReady ? 'checkmark-circle' : 'alert-circle-outline'}
+                size={14}
+                color={githubReady ? COLORS.ok : COLORS.accent}
+              />
+              <Text style={[styles.chipText, githubReady && styles.chipTextOk]}>
+                {githubReady ? 'GitHub linked' : 'Demo mode'}
+              </Text>
+            </View>
+            <View style={[styles.chip, termuxReady && styles.chipOk]}>
+              <Ionicons
+                name={termuxReady ? 'checkmark-circle' : 'alert-circle-outline'}
+                size={14}
+                color={termuxReady ? COLORS.ok : COLORS.accent}
+              />
+              <Text style={[styles.chipText, termuxReady && styles.chipTextOk]}>
+                {termuxReady
+                  ? 'Termux auto-ready'
+                  : bridgeStatus.installed
+                  ? 'Permission needed'
+                  : 'Termux missing'}
+              </Text>
+            </View>
+          </View>
+
           <Pressable
-            onPress={handleBrowserLogin}
+            onPress={handleAutoLogin}
             style={({ pressed }) => [styles.priBtn, pressed && { opacity: 0.88 }]}
           >
-            <Ionicons name="log-in-outline" size={18} color={COLORS.accentInk} />
-            <Text style={styles.priText}>Sign in via terminal ({agent.binary})</Text>
+            <Ionicons name="flash-outline" size={18} color={COLORS.accentInk} />
+            <Text style={styles.priText}>{primaryLabel}</Text>
           </Pressable>
 
           <Text style={styles.note}>{info.loginNote}</Text>
@@ -157,16 +234,21 @@ export function AgentSignInModal({
           />
 
           <Text style={styles.hint}>
-            Stored locally on your phone only. Exported into the Codespace shell automatically on
-            launch.
+            Saved locally and pushed to ~/.codeserver_env in your Codespace automatically.
           </Text>
 
           <Pressable
-            onPress={handleSave}
+            onPress={handleSaveAndPush}
             style={({ pressed }) => [styles.secBtn, pressed && { opacity: 0.85 }]}
           >
             <Text style={styles.secText}>
-              {keyDraft.trim() ? 'Save key & mark signed in' : 'Done'}
+              {keyDraft.trim() ? 'Save key & push to Termux' : 'Done'}
+            </Text>
+          </Pressable>
+
+          <Pressable onPress={handleToggleSignedIn} style={styles.markLink}>
+            <Text style={styles.markLinkText}>
+              {isSignedIn ? 'Mark as signed out' : 'Already signed in inside Termux? Mark signed in'}
             </Text>
           </Pressable>
         </View>
@@ -189,8 +271,8 @@ const styles = StyleSheet.create({
     borderColor: COLORS.line,
     paddingHorizontal: 22,
     paddingTop: 10,
-    paddingBottom: 28,
-    gap: 12,
+    paddingBottom: 24,
+    gap: 11,
   },
   handle: {
     alignSelf: 'center',
@@ -239,6 +321,34 @@ const styles = StyleSheet.create({
     fontSize: 14,
     lineHeight: 20,
   },
+  readinessRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  chip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: RADIUS.pill,
+    borderWidth: 1,
+    borderColor: COLORS.tagBorder,
+    backgroundColor: 'rgba(243, 185, 77, 0.08)',
+  },
+  chipOk: {
+    borderColor: 'rgba(134, 217, 164, 0.4)',
+    backgroundColor: 'rgba(134, 217, 164, 0.1)',
+  },
+  chipText: {
+    color: COLORS.accent,
+    fontFamily: FONTS.bodyMedium,
+    fontSize: 12,
+  },
+  chipTextOk: {
+    color: COLORS.ok,
+  },
   priBtn: {
     height: 50,
     borderRadius: RADIUS.card,
@@ -252,7 +362,7 @@ const styles = StyleSheet.create({
   priText: {
     color: COLORS.accentInk,
     fontFamily: FONTS.headBold,
-    fontSize: 15.5,
+    fontSize: 15,
   },
   note: {
     color: COLORS.idle,
@@ -263,7 +373,7 @@ const styles = StyleSheet.create({
   divider: {
     height: 1,
     backgroundColor: COLORS.line,
-    marginVertical: 2,
+    marginVertical: 1,
   },
   labelRow: {
     flexDirection: 'row',
@@ -303,11 +413,19 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.raise,
     alignItems: 'center',
     justifyContent: 'center',
-    marginTop: 2,
   },
   secText: {
     color: COLORS.text,
     fontFamily: FONTS.bodySemi,
     fontSize: 14.5,
+  },
+  markLink: {
+    alignSelf: 'center',
+    paddingVertical: 4,
+  },
+  markLinkText: {
+    color: COLORS.idle,
+    fontFamily: FONTS.body,
+    fontSize: 12.5,
   },
 });

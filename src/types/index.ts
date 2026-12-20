@@ -54,6 +54,7 @@ export interface TermuxBridgeStatus {
   installed: boolean;
   hasPermission: boolean;
   platform: string;
+  versionName?: string;
 }
 
 export interface PromptHistoryItem {

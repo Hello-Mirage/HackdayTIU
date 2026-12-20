@@ -13,7 +13,7 @@ import { useFonts } from 'expo-font';
 import * as Haptics from 'expo-haptics';
 import { StatusBar } from 'expo-status-bar';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Animated, AppState, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { AgentSignInModal } from './src/components/AgentSignInModal';
 import { BuiltInTerminalModal } from './src/components/BuiltInTerminalModal';
@@ -50,7 +50,9 @@ import {
 } from './src/services/ghEmbedded';
 import {
   buildAgentLoginCommand,
+  buildAttachSessionCommand,
   buildCapturePaneCommand,
+  buildConnectTermuxCommand,
   buildInstallAllAgentsCommand,
   buildInstallAndOpenAgentCommand,
   buildRelayPromptCommand,
@@ -189,7 +191,18 @@ function CodeServerApp() {
     };
   }, []);
 
-  // Listen for stdout / stderr / exitCode broadcast back from headless Termux
+  // Re-check Termux install & RUN_COMMAND permission whenever returning to the app
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') {
+        getTermuxBridgeStatus().then(setBridgeStatus).catch(() => {});
+        getGhEmbeddedStatus().then(setGhStatus).catch(() => {});
+      }
+    });
+    return () => sub.remove();
+  }, []);
+
+  // Listen for stdout / stderr / exitCode broadcast back from Termux
   useEffect(() => {
     const unsubscribe = subscribeTermuxResults((evt) => {
       setShellRunning(false);
@@ -201,7 +214,27 @@ function CodeServerApp() {
         chunks.push(`(exit ${evt.exitCode})`);
       }
       setLiveOutput(chunks.join('\n\n'));
-      if (evt.exitCode === 0) {
+      const lowerErr = `${evt.errmsg} ${evt.stderr}`.toLowerCase();
+      if (
+        lowerErr.includes('allow-external-apps') ||
+        lowerErr.includes('run_command') ||
+        lowerErr.includes('permission')
+      ) {
+        showToast('Termux blocked command — see 1-time fix');
+        setDrawerTitle('Termux needs 1-time setup');
+        setDrawerResult({
+          dispatched: false,
+          copied: false,
+          execId: evt.execId,
+          command:
+            'pkg install -y openssh gh tmux nodejs && echo "allow-external-apps = true" >> ~/.termux/termux.properties && termux-reload-settings',
+          mode: 'clipboard-fallback',
+          message:
+            evt.errmsg.trim() ||
+            'Termux rejected the external command. Run the 1-time fix below inside F-Droid Termux.',
+        });
+        setDrawerVisible(true);
+      } else if (evt.exitCode === 0) {
         showToast('Done in Termux');
       } else if (evt.err !== 0 || evt.exitCode > 0) {
         showToast(`Termux exited (${evt.exitCode})`);
@@ -257,6 +290,44 @@ function CodeServerApp() {
     const updated = await getTermuxBridgeStatus();
     setBridgeStatus(updated);
     showToast(granted ? 'Termux permission granted' : 'Enable permission in App settings');
+  };
+
+  const getTermuxKeys = useCallback(
+    (override?: { agentId: AgentId; value: string }) => ({
+      ghToken: settings.demoMode ? undefined : settings.githubToken,
+      anthropicApiKey:
+        override?.agentId === 'claude' ? override.value : settings.agentAuth.anthropicApiKey,
+      openaiApiKey:
+        override?.agentId === 'codex' ? override.value : settings.agentAuth.openaiApiKey,
+      geminiApiKey:
+        override?.agentId === 'antigravity' ? override.value : settings.voice.geminiApiKey,
+    }),
+    [
+      settings.agentAuth.anthropicApiKey,
+      settings.agentAuth.openaiApiKey,
+      settings.demoMode,
+      settings.githubToken,
+      settings.voice.geminiApiKey,
+    ]
+  );
+
+  const handleConnectTermux = async () => {
+    const csName = selectedCodespace?.name || '';
+    const isDemo = settings.demoMode || Boolean(selectedCodespace?.isDemo);
+    setConnecting(true);
+    try {
+      const cmd = buildConnectTermuxCommand(csName, getTermuxKeys(), isDemo);
+      const result = await dispatchCommandToTermux(cmd, false);
+      if (result.dispatched) {
+        setPaired(true);
+        updateSettings({ ...settings, termuxConnected: true });
+        showToast('Sent setup & SSH straight to Termux');
+      } else {
+        openDrawer('Set up & connect Termux', result);
+      }
+    } finally {
+      setConnecting(false);
+    }
   };
 
   const handleRefreshShellOutput = async () => {
@@ -487,17 +558,23 @@ function CodeServerApp() {
     }
 
     if (step === 3) {
-      const csName = selectedCodespace?.name || 'HackdayTIU';
-      const envKeys = {
-        anthropicApiKey: settings.agentAuth.anthropicApiKey,
-        openaiApiKey: settings.agentAuth.openaiApiKey,
-        geminiApiKey: settings.voice.geminiApiKey,
-      };
+      const csName = selectedCodespace?.name || '';
+      const isDemo = settings.demoMode || Boolean(selectedCodespace?.isDemo);
+      const envKeys = getTermuxKeys();
       const cmd = settings.installAllAgents
-        ? buildInstallAllAgentsCommand(csName)
-        : buildInstallAndOpenAgentCommand(settings.selectedAgent, csName, envKeys);
+        ? buildInstallAllAgentsCommand(csName, envKeys, isDemo)
+        : buildInstallAndOpenAgentCommand(settings.selectedAgent, csName, envKeys, isDemo);
       // Use interactive foreground Termux so users can complete agent sign-in & watch install
       const result = await dispatchCommandToTermux(cmd, false);
+      if (!result.dispatched) {
+        openDrawer(
+          settings.installAllAgents
+            ? 'Install all three agents'
+            : `Install and open ${AGENT_MAP[settings.selectedAgent].name}`,
+          result
+        );
+        return;
+      }
       updateSettings({
         ...settings,
         currentStep: 4,
@@ -507,16 +584,7 @@ function CodeServerApp() {
       });
       setMaxReachedStep(4);
       animateStep();
-      if (!result.dispatched) {
-        openDrawer(
-          settings.installAllAgents
-            ? 'Install all three agents'
-            : `Install and open ${AGENT_MAP[settings.selectedAgent].name}`,
-          result
-        );
-      } else {
-        showToast('Opening Termux agent shell');
-      }
+      showToast('Sent install & launch straight to Termux');
       return;
     }
 
@@ -525,14 +593,11 @@ function CodeServerApp() {
       showToast('Write a prompt first');
       return;
     }
-    const csName = selectedCodespace?.name || 'HackdayTIU';
+    const csName = selectedCodespace?.name || '';
+    const isDemo = settings.demoMode || Boolean(selectedCodespace?.isDemo);
     const agentId: AgentId = settings.selectedAgent;
-    const envKeys = {
-      anthropicApiKey: settings.agentAuth.anthropicApiKey,
-      openaiApiKey: settings.agentAuth.openaiApiKey,
-      geminiApiKey: settings.voice.geminiApiKey,
-    };
-    const cmd = buildRelayPromptCommand(agentId, clean, csName, envKeys);
+    const envKeys = getTermuxKeys();
+    const cmd = buildRelayPromptCommand(agentId, clean, csName, envKeys, isDemo);
     // Attach Termux so user sees live agent output & can approve edits directly
     const result = await dispatchCommandToTermux(cmd, false);
 
@@ -624,12 +689,16 @@ function CodeServerApp() {
         {settings.currentStep === 2 ? (
           <Step2Termux
             codespace={selectedCodespace}
+            githubUser={githubUser}
+            demoMode={settings.demoMode}
             ghStatus={ghStatus}
             bridgeStatus={bridgeStatus}
             paired={paired}
             connecting={connecting}
             liveOutput={liveOutput}
+            onConnectGitHub={() => setGhModalVisible(true)}
             onRequestPermission={handleRequestTermuxPermission}
+            onConnectTermux={handleConnectTermux}
             onStartEmbeddedTunnel={handleStartEmbeddedTunnel}
             onOpenBuiltInTerminal={(m) => {
               setTermMode(m);
@@ -668,9 +737,16 @@ function CodeServerApp() {
             onChangePrompt={setPrompt}
             onOpenVoiceSettings={() => setVoiceModalVisible(true)}
             onRefreshOutput={handleRefreshShellOutput}
-            onOpenTermux={() => {
-              setTermMode('ssh');
-              setTermModalVisible(true);
+            onOpenTermux={async () => {
+              const csName = selectedCodespace?.name || '';
+              const isDemo = settings.demoMode || Boolean(selectedCodespace?.isDemo);
+              const cmd = buildAttachSessionCommand(csName, getTermuxKeys(), isDemo);
+              const result = await dispatchCommandToTermux(cmd, false);
+              if (result.dispatched) {
+                showToast('Opening Termux session');
+              } else {
+                openDrawer('Open Termux session', result);
+              }
             }}
             onToast={showToast}
             onInspectHistory={(item) =>
@@ -751,6 +827,10 @@ function CodeServerApp() {
         agentId={signInAgent || settings.selectedAgent}
         auth={settings.agentAuth}
         geminiApiKey={settings.voice.geminiApiKey}
+        githubReady={!settings.demoMode && Boolean(githubUser)}
+        bridgeStatus={bridgeStatus}
+        onRequestPermission={handleRequestTermuxPermission}
+        onOpenConnectGitHub={() => setGhModalVisible(true)}
         onClose={() => setSignInAgent(null)}
         onSaveAuth={(agentAuth, geminiKey) => {
           updateSettings({
@@ -763,16 +843,16 @@ function CodeServerApp() {
           });
           showToast('Saved sign-in settings');
         }}
-        onStartLoginInShell={async (id) => {
-          const csName = selectedCodespace?.name || 'HackdayTIU';
-          const cmd = buildAgentLoginCommand(id, csName, {
-            anthropicApiKey: settings.agentAuth.anthropicApiKey,
-            openaiApiKey: settings.agentAuth.openaiApiKey,
-            geminiApiKey: settings.voice.geminiApiKey,
-          });
+        onStartLoginInShell={async (id, apiKeyOverride) => {
+          const csName = selectedCodespace?.name || '';
+          const isDemo = settings.demoMode || Boolean(selectedCodespace?.isDemo);
+          const keys = getTermuxKeys(
+            apiKeyOverride !== undefined ? { agentId: id, value: apiKeyOverride } : undefined
+          );
+          const cmd = buildAgentLoginCommand(id, csName, keys, isDemo);
           const result = await dispatchCommandToTermux(cmd, false);
           if (result.dispatched) {
-            showToast(`Opening ${AGENT_MAP[id].binary} sign in`);
+            showToast(`Sent ${AGENT_MAP[id].binary} sign-in to Termux`);
           } else {
             openDrawer(`Sign in to ${AGENT_MAP[id].name}`, result);
           }
@@ -802,7 +882,7 @@ function CodeServerApp() {
         title={drawerTitle}
         result={drawerResult}
         onClose={() => setDrawerVisible(false)}
-        onCopied={() => showToast('Copied. Paste it into Termux')}
+        onCopied={(msg) => showToast(msg || 'Copied. Paste it into Termux')}
       />
     </SafeAreaView>
   );

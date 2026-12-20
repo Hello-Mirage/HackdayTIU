@@ -80,10 +80,18 @@ class TermuxBridgeModule(
     @ReactMethod
     fun getStatus(promise: Promise) {
         val result = Arguments.createMap()
-        result.putBoolean("installed", checkInstalled())
+        val info = getTermuxPackageInfo()
+        result.putBoolean("installed", info != null)
         result.putBoolean("hasPermission", checkPermission())
         result.putBoolean("nativeBridge", true)
+        result.putString("versionName", info?.versionName ?: "")
         promise.resolve(result)
+    }
+
+    private fun getTermuxPackageInfo() = try {
+        reactContext.packageManager.getPackageInfo(TERMUX_PACKAGE, 0)
+    } catch (_: PackageManager.NameNotFoundException) {
+        null
     }
 
     @ReactMethod
@@ -206,11 +214,17 @@ class TermuxBridgeModule(
                 putExtra("com.termux.RUN_COMMAND_WORKDIR", TERMUX_HOME)
                 putExtra("com.termux.RUN_COMMAND_BACKGROUND", background)
                 putExtra("com.termux.RUN_COMMAND_SESSION_ACTION", if (background) "1" else "0")
+                putExtra("com.termux.RUN_COMMAND_LABEL", "CodeServer")
+                putExtra("com.termux.RUN_COMMAND_DESCRIPTION", "Running CodeServer command in Termux")
                 putExtra("com.termux.RUN_COMMAND_PENDING_INTENT", pendingIntent)
             }
 
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && background) {
-                reactContext.startForegroundService(intent)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                try {
+                    reactContext.startForegroundService(intent)
+                } catch (_: Exception) {
+                    reactContext.startService(intent)
+                }
             } else {
                 reactContext.startService(intent)
             }
@@ -218,7 +232,7 @@ class TermuxBridgeModule(
             val map = Arguments.createMap()
             map.putBoolean("ok", true)
             map.putString("execId", execId)
-            map.putString("message", if (background) "Running headlessly in Termux" else "Opened in Termux")
+            map.putString("message", if (background) "Running headlessly in Termux" else "Sent to Termux")
             promise.resolve(map)
         } catch (e: Exception) {
             promise.reject("TERMUX_DISPATCH_ERROR", e.message ?: "Failed to start Termux service", e)

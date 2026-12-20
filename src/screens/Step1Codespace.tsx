@@ -143,6 +143,18 @@ export function Step1Codespace({
         </Pressable>
       </View>
 
+      {!githubUser ? (
+        <Pressable
+          onPress={onOpenConnectGitHub}
+          style={({ pressed }) => [styles.demoBanner, pressed && { opacity: 0.88 }]}
+        >
+          <Ionicons name="information-circle-outline" size={18} color={COLORS.accent} />
+          <Text style={styles.demoBannerText}>
+            Showing demo Codespaces. Tap to connect your GitHub so Termux & agents use a real workspace.
+          </Text>
+        </Pressable>
+      ) : null}
+
       {error ? (
         <View style={styles.errorBox}>
           <Text style={styles.errorText}>{error}</Text>
@@ -353,6 +365,25 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.body,
     fontSize: 14.5,
     paddingHorizontal: 14,
+  },
+  demoBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: 'rgba(243, 185, 77, 0.12)',
+    borderWidth: 1,
+    borderColor: COLORS.tagBorder,
+    borderRadius: RADIUS.chip,
+    paddingHorizontal: 13,
+    paddingVertical: 11,
+    marginBottom: 12,
+  },
+  demoBannerText: {
+    flex: 1,
+    color: COLORS.accent,
+    fontFamily: FONTS.body,
+    fontSize: 13,
+    lineHeight: 18,
   },
   errorBox: {
     backgroundColor: 'rgba(242, 139, 130, 0.14)',

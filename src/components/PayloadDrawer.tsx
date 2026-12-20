@@ -1,6 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import React from 'react';
-import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { TERMUX_ONE_LINER } from '../data/catalog';
 import { copyCommand, openTermuxOrInstall, TermuxDispatchResult } from '../services/termux';
 import { COLORS, FONTS, RADIUS } from '../theme/tokens';
 
@@ -9,8 +10,10 @@ interface PayloadDrawerProps {
   title: string;
   result: TermuxDispatchResult | null;
   onClose: () => void;
-  onCopied?: () => void;
+  onCopied?: (msg?: string) => void;
 }
+
+const ONE_TIME_FIX = `${TERMUX_ONE_LINER} && termux-reload-settings`;
 
 export function PayloadDrawer({
   visible,
@@ -29,8 +32,8 @@ export function PayloadDrawer({
           <View style={styles.handle} />
           <View style={styles.head}>
             <View style={{ flex: 1, gap: 4 }}>
-              <Text style={styles.kicker}>
-                {result.dispatched ? 'Sent to Termux' : 'Copied for Termux'}
+              <Text style={[styles.kicker, !result.dispatched && { color: COLORS.error }]}>
+                {result.dispatched ? 'Sent to Termux' : 'Auto-send blocked — copied instead'}
               </Text>
               <Text style={styles.title}>{title}</Text>
             </View>
@@ -41,17 +44,38 @@ export function PayloadDrawer({
 
           <Text style={styles.msg}>{result.message}</Text>
 
+          {!result.dispatched ? (
+            <View style={styles.fixBox}>
+              <Text style={styles.fixTitle}>Enable 1-time auto-injection in Termux</Text>
+              <Text style={styles.fixSub}>
+                Run this once inside F-Droid Termux so CodeServer can put commands in automatically:
+              </Text>
+              <Pressable
+                onPress={async () => {
+                  await copyCommand(ONE_TIME_FIX);
+                  onCopied?.('Copied 1-time Termux fix');
+                }}
+                style={({ pressed }) => [styles.fixBtn, pressed && { opacity: 0.85 }]}
+              >
+                <Ionicons name="copy-outline" size={15} color={COLORS.accent} />
+                <Text style={styles.fixBtnText}>Copy 1-time fix</Text>
+              </Pressable>
+            </View>
+          ) : null}
+
           <View style={styles.cmdBox}>
-            <Text style={styles.cmdText} selectable>
-              {result.command}
-            </Text>
+            <ScrollView style={{ maxHeight: 110 }} showsVerticalScrollIndicator={false}>
+              <Text style={styles.cmdText} selectable>
+                {result.command}
+              </Text>
+            </ScrollView>
           </View>
 
           <View style={styles.row}>
             <Pressable
               onPress={async () => {
                 await copyCommand(result.command);
-                onCopied?.();
+                onCopied?.('Command copied');
               }}
               style={({ pressed }) => [styles.secBtn, pressed && { opacity: 0.8 }]}
             >
@@ -88,7 +112,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 22,
     paddingTop: 10,
     paddingBottom: 28,
-    gap: 14,
+    gap: 13,
   },
   handle: {
     alignSelf: 'center',
@@ -126,6 +150,40 @@ const styles = StyleSheet.create({
     fontSize: 14,
     lineHeight: 20,
   },
+  fixBox: {
+    backgroundColor: 'rgba(243, 185, 77, 0.1)',
+    borderWidth: 1,
+    borderColor: COLORS.tagBorder,
+    borderRadius: RADIUS.cmd,
+    padding: 12,
+    gap: 8,
+  },
+  fixTitle: {
+    color: COLORS.accent,
+    fontFamily: FONTS.bodySemi,
+    fontSize: 13.5,
+  },
+  fixSub: {
+    color: COLORS.muted,
+    fontFamily: FONTS.body,
+    fontSize: 12.5,
+    lineHeight: 17,
+  },
+  fixBtn: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: COLORS.raise,
+    borderRadius: RADIUS.copy,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+  },
+  fixBtnText: {
+    color: COLORS.accent,
+    fontFamily: FONTS.bodySemi,
+    fontSize: 12.5,
+  },
   cmdBox: {
     backgroundColor: COLORS.bg,
     borderRadius: RADIUS.cmd,
@@ -134,8 +192,8 @@ const styles = StyleSheet.create({
   cmdText: {
     color: COLORS.text,
     fontFamily: FONTS.mono,
-    fontSize: 12.5,
-    lineHeight: 19,
+    fontSize: 12,
+    lineHeight: 18,
   },
   row: {
     flexDirection: 'row',
