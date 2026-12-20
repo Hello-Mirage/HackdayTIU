@@ -1,64 +1,50 @@
+/**
+ * CodeServer Design Language — Deep Pine & Saffron
+ * Faithfully matched to CodeServer.html
+ */
 export const COLORS = {
-  // Deep OLED canvas with subtle cool indigo undertones
-  bg: '#06080F',
-  bgElevated: '#0C101B',
-  surface: '#111726',
-  surfaceHover: '#172035',
-  surfaceSoft: '#0E1320',
-  terminalBg: '#04060B',
+  outerBg: '#081819',
+  bg: '#0e2425',
+  panel: '#153234',
+  raise: '#1c4144',
+  line: '#2a5558',
 
-  // Hairline borders
-  border: 'rgba(148, 163, 184, 0.12)',
-  borderStrong: 'rgba(148, 163, 184, 0.22)',
-  borderGlow: 'rgba(56, 189, 248, 0.35)',
+  text: '#eaf1ea',
+  muted: '#92b0aa',
+  idle: '#5f7f7b',
 
-  // Typography
-  text: '#F8FAFC',
-  textSecondary: '#94A3B8',
-  textMuted: '#64748B',
+  accent: '#f3b94d',
+  accentInk: '#2a1d00',
+  tagBorder: '#6b5420',
 
-  // Brand & semantic accents
-  cyan: '#38BDF8',
-  cyanSoft: 'rgba(56, 189, 248, 0.14)',
-  emerald: '#34D399',
-  emeraldSoft: 'rgba(52, 211, 153, 0.14)',
-  violet: '#A78BFA',
-  violetSoft: 'rgba(167, 139, 250, 0.15)',
-  amber: '#FBBF24',
-  amberSoft: 'rgba(251, 191, 36, 0.14)',
-  rose: '#FB7185',
-  roseSoft: 'rgba(251, 113, 133, 0.14)',
-  orange: '#FB923C',
-  orangeSoft: 'rgba(251, 146, 60, 0.14)',
-  blue: '#60A5FA',
-  blueSoft: 'rgba(96, 165, 250, 0.15)',
+  ok: '#86d9a4',
+  error: '#f28b82',
+
+  // Agent icon badge palettes (exact from CodeServer.html)
+  agyBg: '#1d4a63',
+  agyFg: '#8fd3f4',
+  claudeBg: '#5a3a22',
+  claudeFg: '#f3b94d',
+  codexBg: '#1f4d3a',
+  codexFg: '#86d9a4',
 } as const;
 
-export const GRADIENTS = {
-  hero: ['#101C36', '#0A1020', '#06080F'] as const,
-  primaryBtn: ['#0EA5E9', '#6366F1'] as const,
-  emeraldBtn: ['#10B981', '#059669'] as const,
-  claudeCard: ['rgba(251, 146, 60, 0.16)', 'rgba(17, 23, 38, 0.96)'] as const,
-  antigravityCard: ['rgba(56, 189, 248, 0.18)', 'rgba(17, 23, 38, 0.96)'] as const,
-  codexCard: ['rgba(52, 211, 153, 0.16)', 'rgba(17, 23, 38, 0.96)'] as const,
-  panel: ['#131B2E', '#0D1322'] as const,
-} as const;
-
-export const SPACING = {
-  xs: 6,
-  sm: 10,
-  md: 14,
-  lg: 18,
-  xl: 24,
-  xxl: 32,
+export const FONTS = {
+  headMedium: 'BricolageGrotesque_500Medium',
+  headBold: 'BricolageGrotesque_700Bold',
+  body: 'InstrumentSans_400Regular',
+  bodyMedium: 'InstrumentSans_500Medium',
+  bodySemi: 'InstrumentSans_600SemiBold',
+  mono: 'JetBrainsMono_400Regular',
 } as const;
 
 export const RADIUS = {
-  sm: 10,
-  md: 14,
-  lg: 20,
-  xl: 26,
+  tag: 6,
+  copy: 8,
+  cmd: 10,
+  chip: 12,
+  node: 14,
+  card: 16,
+  chain: 20,
   pill: 999,
 } as const;
-
-export const MONO = 'monospace';

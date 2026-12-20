@@ -33,9 +33,9 @@ export interface AgentDefinition {
   installCommand: string;
   verifyCommand: string;
   launchCommand: string;
-  accent: string;
-  accentSoft: string;
-  icon: string;
+  monogram: string;
+  badgeBg: string;
+  badgeFg: string;
 }
 
 export interface TermuxBridgeStatus {
@@ -61,6 +61,7 @@ export interface AppSettings {
   selectedCodespaceName: string | null;
   termuxConnected: boolean;
   selectedAgent: AgentId;
+  installAllAgents: boolean;
   installedAgents: Record<AgentId, boolean>;
   currentStep: FlowStep;
 }

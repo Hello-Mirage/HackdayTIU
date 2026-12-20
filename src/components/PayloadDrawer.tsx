@@ -2,17 +2,23 @@ import { Ionicons } from '@expo/vector-icons';
 import React from 'react';
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { copyCommand, openTermuxOrInstall, TermuxDispatchResult } from '../services/termux';
-import { COLORS, RADIUS } from '../theme/tokens';
-import { CodeBlock } from './CodeBlock';
+import { COLORS, FONTS, RADIUS } from '../theme/tokens';
 
 interface PayloadDrawerProps {
   visible: boolean;
   title: string;
   result: TermuxDispatchResult | null;
   onClose: () => void;
+  onCopied?: () => void;
 }
 
-export function PayloadDrawer({ visible, title, result, onClose }: PayloadDrawerProps) {
+export function PayloadDrawer({
+  visible,
+  title,
+  result,
+  onClose,
+  onCopied,
+}: PayloadDrawerProps) {
   if (!result) return null;
 
   return (
@@ -24,35 +30,40 @@ export function PayloadDrawer({ visible, title, result, onClose }: PayloadDrawer
           <View style={styles.head}>
             <View style={{ flex: 1, gap: 4 }}>
               <Text style={styles.kicker}>
-                {result.dispatched ? 'SENT TO TERMUX SERVICE' : 'COPIED FOR TERMUX'}
+                {result.dispatched ? 'Sent to Termux' : 'Copied for Termux'}
               </Text>
               <Text style={styles.title}>{title}</Text>
             </View>
             <Pressable onPress={onClose} style={styles.closeBtn}>
-              <Ionicons name="close" size={18} color={COLORS.textSecondary} />
+              <Ionicons name="close" size={18} color={COLORS.muted} />
             </Pressable>
           </View>
 
           <Text style={styles.msg}>{result.message}</Text>
 
-          <CodeBlock command={result.command} label="SHELL PAYLOAD" compact />
+          <View style={styles.cmdBox}>
+            <Text style={styles.cmdText} selectable>
+              {result.command}
+            </Text>
+          </View>
 
           <View style={styles.row}>
             <Pressable
-              onPress={() => copyCommand(result.command)}
-              style={({ pressed }) => [styles.secBtn, pressed && { opacity: 0.78 }]}
+              onPress={async () => {
+                await copyCommand(result.command);
+                onCopied?.();
+              }}
+              style={({ pressed }) => [styles.secBtn, pressed && { opacity: 0.8 }]}
             >
-              <Ionicons name="copy-outline" size={16} color={COLORS.text} />
-              <Text style={styles.secText}>Copy</Text>
+              <Text style={styles.secText}>Copy command</Text>
             </Pressable>
             <Pressable
               onPress={async () => {
                 await openTermuxOrInstall();
                 onClose();
               }}
-              style={({ pressed }) => [styles.priBtn, pressed && { opacity: 0.85 }]}
+              style={({ pressed }) => [styles.priBtn, pressed && { opacity: 0.9 }]}
             >
-              <Ionicons name="terminal" size={16} color="#06080F" />
               <Text style={styles.priText}>Open Termux</Text>
             </Pressable>
           </View>
@@ -65,16 +76,16 @@ export function PayloadDrawer({ visible, title, result, onClose }: PayloadDrawer
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: 'rgba(2, 4, 10, 0.78)',
+    backgroundColor: 'rgba(8, 24, 25, 0.78)',
     justifyContent: 'flex-end',
   },
   sheet: {
-    backgroundColor: '#0B101D',
-    borderTopLeftRadius: RADIUS.xl,
-    borderTopRightRadius: RADIUS.xl,
+    backgroundColor: COLORS.panel,
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
     borderTopWidth: 1,
-    borderColor: COLORS.borderStrong,
-    paddingHorizontal: 20,
+    borderColor: COLORS.line,
+    paddingHorizontal: 22,
     paddingTop: 10,
     paddingBottom: 28,
     gap: 14,
@@ -84,7 +95,7 @@ const styles = StyleSheet.create({
     width: 38,
     height: 4,
     borderRadius: 99,
-    backgroundColor: 'rgba(148,163,184,0.32)',
+    backgroundColor: COLORS.line,
   },
   head: {
     flexDirection: 'row',
@@ -92,28 +103,39 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   kicker: {
-    color: COLORS.cyan,
-    fontSize: 10,
-    fontWeight: '800',
-    letterSpacing: 0.9,
+    color: COLORS.accent,
+    fontFamily: FONTS.bodyMedium,
+    fontSize: 13,
   },
   title: {
     color: COLORS.text,
-    fontSize: 19,
-    fontWeight: '800',
+    fontFamily: FONTS.headBold,
+    fontSize: 21,
   },
   closeBtn: {
-    width: 32,
-    height: 32,
+    width: 34,
+    height: 34,
     borderRadius: 99,
-    backgroundColor: COLORS.surface,
+    backgroundColor: COLORS.raise,
     alignItems: 'center',
     justifyContent: 'center',
   },
   msg: {
-    color: COLORS.textSecondary,
-    fontSize: 13,
-    lineHeight: 18,
+    color: COLORS.muted,
+    fontFamily: FONTS.body,
+    fontSize: 14,
+    lineHeight: 20,
+  },
+  cmdBox: {
+    backgroundColor: COLORS.bg,
+    borderRadius: RADIUS.cmd,
+    padding: 12,
+  },
+  cmdText: {
+    color: COLORS.text,
+    fontFamily: FONTS.mono,
+    fontSize: 12.5,
+    lineHeight: 19,
   },
   row: {
     flexDirection: 'row',
@@ -122,34 +144,28 @@ const styles = StyleSheet.create({
   },
   secBtn: {
     flex: 1,
-    flexDirection: 'row',
+    height: 50,
+    borderRadius: RADIUS.card,
+    backgroundColor: COLORS.raise,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 7,
-    paddingVertical: 13,
-    borderRadius: RADIUS.md,
-    backgroundColor: COLORS.surface,
-    borderWidth: 1,
-    borderColor: COLORS.borderStrong,
   },
   secText: {
     color: COLORS.text,
-    fontSize: 14,
-    fontWeight: '700',
+    fontFamily: FONTS.bodySemi,
+    fontSize: 15,
   },
   priBtn: {
-    flex: 1.3,
-    flexDirection: 'row',
+    flex: 1.2,
+    height: 50,
+    borderRadius: RADIUS.card,
+    backgroundColor: COLORS.accent,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 7,
-    paddingVertical: 13,
-    borderRadius: RADIUS.md,
-    backgroundColor: COLORS.cyan,
   },
   priText: {
-    color: '#06080F',
-    fontSize: 14,
-    fontWeight: '800',
+    color: COLORS.accentInk,
+    fontFamily: FONTS.headBold,
+    fontSize: 16,
   },
 });

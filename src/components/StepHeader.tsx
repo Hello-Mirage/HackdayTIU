@@ -1,8 +1,7 @@
-import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { COLORS, RADIUS } from '../theme/tokens';
+import { COLORS, FONTS, RADIUS } from '../theme/tokens';
 import { FlowStep } from '../types';
 
 interface StepHeaderProps {
@@ -26,6 +25,7 @@ export function StepHeader({
   demoMode,
 }: StepHeaderProps) {
   const handleTap = async (step: FlowStep) => {
+    if (step > maxReachedStep) return;
     try {
       await Haptics.selectionAsync();
     } catch {
@@ -36,49 +36,46 @@ export function StepHeader({
 
   return (
     <View style={styles.wrap}>
-      <View style={styles.topRow}>
+      <View style={styles.headerRow}>
         <View style={styles.brand}>
-          <View style={styles.dot} />
+          <View style={styles.brandDot} />
           <Text style={styles.brandText}>CodeServer</Text>
         </View>
-        <View style={[styles.modePill, !demoMode && styles.modePillLive]}>
-          <Text style={[styles.modeText, !demoMode && styles.modeTextLive]}>
-            {demoMode ? 'DEMO' : 'LIVE'}
+        <View style={[styles.tag, !demoMode && styles.tagLive]}>
+          <Text style={[styles.tagText, !demoMode && styles.tagTextLive]}>
+            {demoMode ? 'Demo' : 'Live'}
           </Text>
         </View>
       </View>
 
-      <View style={styles.stepper}>
+      <View style={styles.nav}>
         {STEPS.map((item) => {
-          const active = item.step === currentStep;
-          const completed = item.step < currentStep || item.step <= maxReachedStep;
+          const isOn = item.step === currentStep;
+          const isDone = item.step < currentStep;
+          const canTap = item.step <= maxReachedStep;
           return (
             <Pressable
               key={item.step}
               onPress={() => handleTap(item.step)}
-              style={styles.stepTouch}
+              disabled={!canTap}
+              style={styles.navBtn}
             >
               <View
                 style={[
                   styles.bar,
-                  completed && styles.barDone,
-                  active && styles.barActive,
+                  isDone && styles.barDone,
+                  isOn && styles.barOn,
                 ]}
               />
-              <View style={styles.stepLabelRow}>
-                {item.step < currentStep ? (
-                  <Ionicons name="checkmark" size={11} color={COLORS.emerald} />
-                ) : null}
-                <Text
-                  style={[
-                    styles.stepLabel,
-                    completed && styles.stepLabelDone,
-                    active && styles.stepLabelActive,
-                  ]}
-                >
-                  {item.label}
-                </Text>
-              </View>
+              <Text
+                style={[
+                  styles.label,
+                  isDone && styles.labelDone,
+                  isOn && styles.labelOn,
+                ]}
+              >
+                {item.label}
+              </Text>
             </Pressable>
           );
         })}
@@ -89,12 +86,10 @@ export function StepHeader({
 
 const styles = StyleSheet.create({
   wrap: {
-    paddingHorizontal: 20,
-    paddingTop: 10,
-    paddingBottom: 12,
-    gap: 14,
+    paddingHorizontal: 22,
+    paddingTop: 14,
   },
-  topRow: {
+  headerRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -102,80 +97,68 @@ const styles = StyleSheet.create({
   brand: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 10,
   },
-  dot: {
-    width: 8,
-    height: 8,
+  brandDot: {
+    width: 10,
+    height: 10,
     borderRadius: 99,
-    backgroundColor: COLORS.cyan,
-    shadowColor: COLORS.cyan,
-    shadowOpacity: 0.9,
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: 0 },
+    backgroundColor: COLORS.accent,
   },
   brandText: {
     color: COLORS.text,
-    fontSize: 16,
-    fontWeight: '800',
+    fontFamily: FONTS.headBold,
+    fontSize: 20,
     letterSpacing: -0.3,
   },
-  modePill: {
+  tag: {
+    borderWidth: 1,
+    borderColor: COLORS.tagBorder,
+    borderRadius: RADIUS.tag,
     paddingHorizontal: 9,
     paddingVertical: 3,
-    borderRadius: RADIUS.pill,
-    backgroundColor: 'rgba(251, 191, 36, 0.12)',
-    borderWidth: 1,
-    borderColor: 'rgba(251, 191, 36, 0.3)',
   },
-  modePillLive: {
-    backgroundColor: COLORS.emeraldSoft,
-    borderColor: 'rgba(52, 211, 153, 0.35)',
+  tagLive: {
+    borderColor: 'rgba(134, 217, 164, 0.45)',
   },
-  modeText: {
-    color: COLORS.amber,
-    fontSize: 10,
-    fontWeight: '800',
-    letterSpacing: 0.8,
+  tagText: {
+    color: COLORS.accent,
+    fontFamily: FONTS.bodyMedium,
+    fontSize: 12,
   },
-  modeTextLive: {
-    color: COLORS.emerald,
+  tagTextLive: {
+    color: COLORS.ok,
   },
-  stepper: {
+  nav: {
     flexDirection: 'row',
-    gap: 8,
-  },
-  stepTouch: {
-    flex: 1,
     gap: 6,
+    paddingTop: 18,
+  },
+  navBtn: {
+    flex: 1,
   },
   bar: {
-    height: 3,
-    borderRadius: 99,
-    backgroundColor: 'rgba(148, 163, 184, 0.16)',
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: COLORS.raise,
+    marginBottom: 8,
   },
   barDone: {
-    backgroundColor: 'rgba(52, 211, 153, 0.5)',
+    backgroundColor: COLORS.ok,
   },
-  barActive: {
-    backgroundColor: COLORS.cyan,
+  barOn: {
+    backgroundColor: COLORS.accent,
   },
-  stepLabelRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 3,
+  label: {
+    color: COLORS.idle,
+    fontFamily: FONTS.bodyMedium,
+    fontSize: 13,
+    textAlign: 'left',
   },
-  stepLabel: {
-    color: COLORS.textMuted,
-    fontSize: 11,
-    fontWeight: '600',
+  labelDone: {
+    color: COLORS.muted,
   },
-  stepLabelDone: {
-    color: COLORS.textSecondary,
-  },
-  stepLabelActive: {
+  labelOn: {
     color: COLORS.text,
-    fontWeight: '800',
   },
 });

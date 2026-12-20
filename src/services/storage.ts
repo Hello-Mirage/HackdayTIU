@@ -10,6 +10,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   selectedCodespaceName: 'urban-space-hackday-9x7q',
   termuxConnected: false,
   selectedAgent: 'antigravity',
+  installAllAgents: false,
   installedAgents: {
     antigravity: false,
     claude: false,

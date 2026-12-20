@@ -1,258 +1,201 @@
 import { Ionicons } from '@expo/vector-icons';
-import { LinearGradient } from 'expo-linear-gradient';
 import React from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { AGENTS, AGENT_MAP } from '../data/catalog';
-import { COLORS, GRADIENTS, MONO, RADIUS } from '../theme/tokens';
+import { AGENTS } from '../data/catalog';
+import { COLORS, FONTS, RADIUS } from '../theme/tokens';
 import { AgentId, Codespace } from '../types';
 
 interface Step3AgentProps {
   codespace: Codespace | null;
   selectedAgent: AgentId;
-  installedAgents: Record<AgentId, boolean>;
+  installAll: boolean;
   onSelectAgent: (id: AgentId) => void;
-  onInstallAndLaunch: (id: AgentId) => void;
-  onInstallAll: () => void;
+  onToggleInstallAll: () => void;
 }
 
 export function Step3Agent({
   codespace,
   selectedAgent,
-  installedAgents,
+  installAll,
   onSelectAgent,
-  onInstallAndLaunch,
-  onInstallAll,
+  onToggleInstallAll,
 }: Step3AgentProps) {
-  const activeAgent = AGENT_MAP[selectedAgent];
+  const csName = codespace?.displayName || 'HackdayTIU';
 
   return (
-    <View style={styles.screen}>
-      <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
-        <View style={styles.hero}>
-          <Text style={styles.stepTag}>STEP 3 OF 4</Text>
-          <Text style={styles.title}>Pick your{'\n'}coding agent</Text>
-          <Text style={styles.subtitle}>
-            We’ll install it inside{' '}
-            <Text style={styles.highlight}>{codespace?.displayName || 'your Codespace'}</Text> via
-            Termux SSH and open its live shell.
-          </Text>
-        </View>
+    <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
+      <Text style={styles.count}>Step 3 of 4</Text>
+      <Text style={styles.h1}>Pick your coding agent</Text>
+      <Text style={styles.lead}>
+        We’ll install it inside <Text style={styles.bold}>{csName}</Text> over Termux SSH and open
+        its live shell.
+      </Text>
 
-        <View style={styles.list}>
-          {AGENTS.map((agent) => {
-            const active = agent.id === selectedAgent;
-            const installed = installedAgents[agent.id];
-            return (
-              <Pressable
-                key={agent.id}
-                onPress={() => onSelectAgent(agent.id)}
-                style={({ pressed }) => [
-                  styles.card,
-                  active && {
-                    borderColor: agent.accent,
-                    backgroundColor: '#0F182B',
-                  },
-                  pressed && { opacity: 0.9 },
-                ]}
-              >
-                <View style={[styles.iconBox, { backgroundColor: agent.accentSoft }]}>
-                  <Ionicons
-                    name={agent.icon as keyof typeof Ionicons.glyphMap}
-                    size={22}
-                    color={agent.accent}
-                  />
-                </View>
+      <View style={styles.list}>
+        {AGENTS.map((agent) => {
+          const checked = installAll || agent.id === selectedAgent;
+          return (
+            <Pressable
+              key={agent.id}
+              onPress={() => onSelectAgent(agent.id)}
+              accessibilityRole="radio"
+              accessibilityState={{ checked }}
+              style={({ pressed }) => [
+                styles.opt,
+                checked && styles.optSelected,
+                pressed && { opacity: 0.9 },
+              ]}
+            >
+              <View style={[styles.ico, { backgroundColor: agent.badgeBg }]}>
+                <Text style={[styles.icoText, { color: agent.badgeFg }]}>{agent.monogram}</Text>
+              </View>
 
-                <View style={{ flex: 1, gap: 4 }}>
-                  <View style={styles.nameRow}>
-                    <Text style={styles.name}>{agent.name}</Text>
-                    {installed ? (
-                      <View style={styles.readyBadge}>
-                        <Ionicons name="checkmark" size={10} color={COLORS.emerald} />
-                        <Text style={styles.readyText}>Ready</Text>
-                      </View>
-                    ) : null}
-                  </View>
-                  <Text style={styles.tagline}>{agent.tagline}</Text>
-                  <Text style={styles.cmd} numberOfLines={1}>
-                    {agent.installCommand}
-                  </Text>
-                </View>
+              <View style={styles.body}>
+                <Text style={styles.name}>{agent.name}</Text>
+                <Text style={styles.desc}>{agent.tagline}</Text>
+                <Text style={styles.code} numberOfLines={1}>
+                  {agent.installCommand}
+                </Text>
+              </View>
 
-                <View style={[styles.radio, active && { borderColor: agent.accent }]}>
-                  {active ? (
-                    <View style={[styles.radioInner, { backgroundColor: agent.accent }]} />
-                  ) : null}
-                </View>
-              </Pressable>
-            );
-          })}
-        </View>
-
-        <Pressable
-          onPress={onInstallAll}
-          style={({ pressed }) => [styles.installAllLink, pressed && { opacity: 0.7 }]}
-        >
-          <Ionicons name="layers-outline" size={15} color={COLORS.textSecondary} />
-          <Text style={styles.installAllText}>Install all 3 (agy • claude • codex)</Text>
-        </Pressable>
-      </ScrollView>
-
-      <View style={styles.footer}>
-        <Pressable
-          onPress={() => onInstallAndLaunch(selectedAgent)}
-          style={({ pressed }) => [styles.ctaWrap, pressed && { opacity: 0.88 }]}
-        >
-          <LinearGradient
-            colors={GRADIENTS.primaryBtn}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 1 }}
-            style={styles.cta}
-          >
-            <Ionicons name="download-outline" size={18} color="#FFF" />
-            <Text style={styles.ctaText}>Install & Open {activeAgent.shortName}</Text>
-          </LinearGradient>
-        </Pressable>
+              <View style={[styles.radio, checked && styles.radioOn]}>
+                {checked ? <View style={styles.radioDot} /> : null}
+              </View>
+            </Pressable>
+          );
+        })}
       </View>
-    </View>
+
+      <Pressable
+        onPress={onToggleInstallAll}
+        accessibilityRole="button"
+        accessibilityState={{ selected: installAll }}
+        style={({ pressed }) => [styles.allBtn, pressed && { opacity: 0.8 }]}
+      >
+        <Ionicons
+          name="layers-outline"
+          size={20}
+          color={installAll ? COLORS.accent : COLORS.muted}
+        />
+        <Text style={[styles.allText, installAll && styles.allTextOn]}>Install all three</Text>
+      </Pressable>
+    </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: {
-    flex: 1,
-  },
   scroll: {
-    paddingHorizontal: 20,
-    paddingTop: 14,
-    paddingBottom: 24,
-    gap: 20,
+    paddingHorizontal: 22,
+    paddingTop: 22,
+    paddingBottom: 18,
   },
-  hero: {
-    gap: 8,
+  count: {
+    color: COLORS.accent,
+    fontFamily: FONTS.bodyMedium,
+    fontSize: 13,
+    marginBottom: 8,
   },
-  stepTag: {
-    color: COLORS.cyan,
-    fontSize: 11,
-    fontWeight: '800',
-    letterSpacing: 1.2,
-  },
-  title: {
+  h1: {
     color: COLORS.text,
-    fontSize: 32,
+    fontFamily: FONTS.headBold,
+    fontSize: 34,
     lineHeight: 37,
-    fontWeight: '900',
-    letterSpacing: -0.9,
+    letterSpacing: -0.7,
+    marginBottom: 12,
   },
-  subtitle: {
-    color: COLORS.textSecondary,
-    fontSize: 14,
-    lineHeight: 20,
+  lead: {
+    color: COLORS.muted,
+    fontFamily: FONTS.body,
+    fontSize: 16,
+    lineHeight: 23,
+    marginBottom: 22,
   },
-  highlight: {
+  bold: {
     color: COLORS.text,
-    fontWeight: '700',
+    fontFamily: FONTS.bodySemi,
   },
   list: {
-    gap: 12,
+    gap: 10,
   },
-  card: {
+  opt: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 14,
-    backgroundColor: COLORS.surface,
-    borderRadius: RADIUS.xl,
-    borderWidth: 1,
-    borderColor: COLORS.border,
+    backgroundColor: COLORS.panel,
+    borderWidth: 1.5,
+    borderColor: 'transparent',
+    borderRadius: RADIUS.card,
     padding: 16,
   },
-  iconBox: {
+  optSelected: {
+    borderColor: COLORS.accent,
+    backgroundColor: COLORS.raise,
+  },
+  ico: {
     width: 48,
     height: 48,
-    borderRadius: 15,
+    borderRadius: RADIUS.node,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  nameRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
+  icoText: {
+    fontFamily: FONTS.headBold,
+    fontSize: 22,
+  },
+  body: {
+    flex: 1,
+    minWidth: 0,
   },
   name: {
     color: COLORS.text,
-    fontSize: 16,
-    fontWeight: '800',
+    fontFamily: FONTS.headBold,
+    fontSize: 18,
   },
-  readyBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-    paddingHorizontal: 7,
-    paddingVertical: 2,
-    borderRadius: RADIUS.pill,
-    backgroundColor: COLORS.emeraldSoft,
+  desc: {
+    color: COLORS.muted,
+    fontFamily: FONTS.body,
+    fontSize: 14,
+    lineHeight: 19,
+    marginTop: 1,
   },
-  readyText: {
-    color: COLORS.emerald,
-    fontSize: 10,
-    fontWeight: '700',
-  },
-  tagline: {
-    color: COLORS.textSecondary,
+  code: {
+    color: COLORS.muted,
+    fontFamily: FONTS.mono,
     fontSize: 12,
-    lineHeight: 16,
-  },
-  cmd: {
-    color: COLORS.textMuted,
-    fontFamily: MONO,
-    fontSize: 10,
-    marginTop: 2,
+    marginTop: 6,
   },
   radio: {
-    width: 20,
-    height: 20,
+    width: 22,
+    height: 22,
     borderRadius: 99,
     borderWidth: 2,
-    borderColor: COLORS.borderStrong,
+    borderColor: COLORS.line,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  radioInner: {
-    width: 9,
-    height: 9,
+  radioOn: {
+    borderColor: COLORS.accent,
+  },
+  radioDot: {
+    width: 10,
+    height: 10,
     borderRadius: 99,
+    backgroundColor: COLORS.accent,
   },
-  installAllLink: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 7,
-    paddingVertical: 10,
-  },
-  installAllText: {
-    color: COLORS.textSecondary,
-    fontSize: 12,
-    fontWeight: '600',
-  },
-  footer: {
-    paddingHorizontal: 20,
-    paddingTop: 10,
-    paddingBottom: 18,
-  },
-  ctaWrap: {
-    borderRadius: RADIUS.lg,
-    overflow: 'hidden',
-  },
-  cta: {
+  allBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    paddingVertical: 16,
+    paddingVertical: 14,
+    marginTop: 4,
   },
-  ctaText: {
-    color: '#FFF',
+  allText: {
+    color: COLORS.muted,
+    fontFamily: FONTS.bodyMedium,
     fontSize: 15,
-    fontWeight: '800',
+  },
+  allTextOn: {
+    color: COLORS.accent,
   },
 });

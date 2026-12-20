@@ -4,17 +4,17 @@ import { AgentDefinition, Codespace } from '../types';
 export const AGENTS: AgentDefinition[] = [
   {
     id: 'antigravity',
-    name: 'Antigravity CLI',
+    name: 'Antigravity',
     shortName: 'Antigravity',
     vendor: 'Google',
     binary: 'agy',
-    tagline: 'Autonomous terminal builder — coded this app on a phone',
+    tagline: 'Builds autonomously from the terminal. This app was coded with it, on a phone.',
     installCommand: 'curl -fsSL https://antigravity.google/cli/install.sh | bash',
     verifyCommand: 'agy --version',
     launchCommand: 'agy',
-    accent: COLORS.cyan,
-    accentSoft: COLORS.cyanSoft,
-    icon: 'planet',
+    monogram: 'A',
+    badgeBg: COLORS.agyBg,
+    badgeFg: COLORS.agyFg,
   },
   {
     id: 'claude',
@@ -22,27 +22,27 @@ export const AGENTS: AgentDefinition[] = [
     shortName: 'Claude Code',
     vendor: 'Anthropic',
     binary: 'claude',
-    tagline: 'Deep repo reasoning, refactoring & multi-file edits',
+    tagline: 'Reasons across a whole repo for refactors and multi-file edits.',
     installCommand: 'curl -fsSL https://claude.ai/install.sh | bash',
     verifyCommand: 'claude --version',
     launchCommand: 'claude',
-    accent: COLORS.orange,
-    accentSoft: COLORS.orangeSoft,
-    icon: 'sparkles',
+    monogram: 'C',
+    badgeBg: COLORS.claudeBg,
+    badgeFg: COLORS.claudeFg,
   },
   {
     id: 'codex',
     name: 'Codex CLI',
-    shortName: 'Codex',
+    shortName: 'Codex CLI',
     vendor: 'OpenAI',
     binary: 'codex',
-    tagline: 'Fast terminal code generation & automated patch loops',
+    tagline: 'Quick code generation with automated patch loops.',
     installCommand: 'npm install -g @openai/codex',
     verifyCommand: 'codex --version',
     launchCommand: 'codex',
-    accent: COLORS.emerald,
-    accentSoft: COLORS.emeraldSoft,
-    icon: 'terminal',
+    monogram: 'X',
+    badgeBg: COLORS.codexBg,
+    badgeFg: COLORS.codexFg,
   },
 ];
 
@@ -78,10 +78,10 @@ export const DEMO_CODESPACES: Codespace[] = [
 ];
 
 export const QUICK_PROMPTS = [
-  'Inspect this repo and explain how it works',
-  'Build a sleek login screen with validation',
-  'Fix all TypeScript or build errors',
-  'Write a clear hackathon README',
+  'Add login to the API',
+  'Write tests for utils',
+  'Explain this repo',
+  'Fix the failing build',
 ];
 
 export const TERMUX_FDROID_URL = 'https://f-droid.org/packages/com.termux/';
@@ -89,4 +89,4 @@ export const GITHUB_TOKEN_URL =
   'https://github.com/settings/tokens/new?description=CodeServer%20Mobile&scopes=codespace,repo,read:org';
 
 export const TERMUX_ONE_LINER =
-  'pkg update -y && pkg install -y openssh gh git curl jq tmux nodejs-lts && mkdir -p ~/.termux && (grep -q "^allow-external-apps" ~/.termux/termux.properties 2>/dev/null && sed -i "s/^allow-external-apps.*/allow-external-apps = true/" ~/.termux/termux.properties || echo "allow-external-apps = true" >> ~/.termux/termux.properties) && (command -v termux-reload-settings >/dev/null && termux-reload-settings || true) && echo "✅ Termux bridge ready"';
+  'pkg install -y openssh gh tmux nodejs && echo "allow-external-apps=true" >> ~/.termux/termux.properties';

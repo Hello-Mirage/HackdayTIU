@@ -6,7 +6,7 @@
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
-    "backgroundColor": "#06080F",
+    "backgroundColor": "#0e2425",
     "scheme": "codeserver",
     "ios": {
       "supportsTablet": true,
@@ -14,9 +14,9 @@
     },
     "android": {
       "package": "dev.hackdaytiu.codeserver",
-      "backgroundColor": "#06080F",
+      "backgroundColor": "#0e2425",
       "adaptiveIcon": {
-        "backgroundColor": "#06080F",
+        "backgroundColor": "#0e2425",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
@@ -28,7 +28,8 @@
       "bundler": "metro"
     },
     "plugins": [
-      "./plugins/withTermuxPermission.js"
+      "./plugins/withTermuxPermission.js",
+      "expo-font"
     ]
   }
 }

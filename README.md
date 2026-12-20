@@ -64,7 +64,7 @@ HackdayTIU/
 │   ├── codeserver-bridge.sh                # One-command Termux + tmux SSH helper CLI
 │   └── setup-agents.sh                     # Standalone installer for agy, claude, codex
 └── src/
-    ├── theme/tokens.ts                     # Minimal dark OLED tokens
+    ├── theme/tokens.ts                     # Deep pine-green & saffron tokens (from CodeServer.html)
     ├── types/index.ts                      # Flow & bridge types
     ├── data/catalog.ts                     # Agents, demo Codespaces, quick prompts
     ├── services/
@@ -72,9 +72,9 @@ HackdayTIU/
     │   ├── termux.ts                       # Native bridge + tmux SSH relay commands
     │   └── storage.ts                      # AsyncStorage persistence
     ├── components/
-    │   ├── StepHeader.tsx                  # Sleek 4-step progress indicator
-    │   ├── PayloadDrawer.tsx               # Minimal command inspection & Open Termux sheet
-    │   └── CodeBlock.tsx                   # Terminal snippet viewer with copy
+    │   ├── StepHeader.tsx                  # 4-bar top stepper (Space • Termux • Agent • Prompt)
+    │   ├── Toast.tsx                       # Floating ivory toast feedback
+    │   └── PayloadDrawer.tsx               # Command inspection & Open Termux sheet
     └── screens/
         ├── Step1Codespace.tsx              # Start / pick GitHub Codespace
         ├── Step2Termux.tsx                 # Connect Termux bridge & SSH tunnel

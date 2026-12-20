@@ -1,10 +1,23 @@
+import {
+  BricolageGrotesque_500Medium,
+  BricolageGrotesque_700Bold,
+} from '@expo-google-fonts/bricolage-grotesque';
+import {
+  InstrumentSans_400Regular,
+  InstrumentSans_500Medium,
+  InstrumentSans_600SemiBold,
+} from '@expo-google-fonts/instrument-sans';
+import { JetBrainsMono_400Regular } from '@expo-google-fonts/jetbrains-mono';
+import { Ionicons } from '@expo/vector-icons';
+import { useFonts } from 'expo-font';
 import * as Haptics from 'expo-haptics';
 import { StatusBar } from 'expo-status-bar';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { PayloadDrawer } from './src/components/PayloadDrawer';
 import { StepHeader } from './src/components/StepHeader';
+import { Toast } from './src/components/Toast';
 import { AGENT_MAP, DEMO_CODESPACES } from './src/data/catalog';
 import { Step1Codespace } from './src/screens/Step1Codespace';
 import { Step2Termux } from './src/screens/Step2Termux';
@@ -24,7 +37,6 @@ import {
   saveSettings,
 } from './src/services/storage';
 import {
-  buildBootstrapCommand,
   buildConnectTermuxCommand,
   buildInstallAllAgentsCommand,
   buildInstallAndOpenAgentCommand,
@@ -33,7 +45,7 @@ import {
   getTermuxBridgeStatus,
   TermuxDispatchResult,
 } from './src/services/termux';
-import { COLORS } from './src/theme/tokens';
+import { COLORS, FONTS, RADIUS } from './src/theme/tokens';
 import {
   AgentId,
   AppSettings,
@@ -43,7 +55,16 @@ import {
   TermuxBridgeStatus,
 } from './src/types';
 
-function CodeServerFlow() {
+function CodeServerApp() {
+  const [fontsLoaded] = useFonts({
+    BricolageGrotesque_500Medium,
+    BricolageGrotesque_700Bold,
+    InstrumentSans_400Regular,
+    InstrumentSans_500Medium,
+    InstrumentSans_600SemiBold,
+    JetBrainsMono_400Regular,
+  });
+
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
   const [maxReachedStep, setMaxReachedStep] = useState<FlowStep>(1);
   const [codespaces, setCodespaces] = useState<Codespace[]>(DEMO_CODESPACES);
@@ -56,24 +77,41 @@ function CodeServerFlow() {
   });
 
   const [loading, setLoading] = useState(false);
-  const [busyId, setBusyId] = useState<string | null>(null);
-  const [connectingTermux, setConnectingTermux] = useState(false);
+  const [connecting, setConnecting] = useState(false);
+  const [paired, setPaired] = useState(false);
+  const [prompt, setPrompt] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [githubUser, setGithubUser] = useState<string | null>(null);
+
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [drawerVisible, setDrawerVisible] = useState(false);
   const [drawerTitle, setDrawerTitle] = useState('');
   const [drawerResult, setDrawerResult] = useState<TermuxDispatchResult | null>(null);
+
+  const fadeAnim = useRef(new Animated.Value(1)).current;
+  const slideAnim = useRef(new Animated.Value(0)).current;
+
+  const showToast = useCallback((msg: string) => {
+    setToastMsg(msg);
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToastMsg(null), 1900);
+  }, []);
 
   const updateSettings = useCallback((next: AppSettings) => {
     setSettings(next);
     saveSettings(next);
   }, []);
 
-  const refreshBridge = useCallback(async () => {
-    const status = await getTermuxBridgeStatus();
-    setBridgeStatus(status);
-  }, []);
+  const animateStep = useCallback(() => {
+    fadeAnim.setValue(0);
+    slideAnim.setValue(10);
+    Animated.parallel([
+      Animated.timing(fadeAnim, { toValue: 1, duration: 240, useNativeDriver: true }),
+      Animated.timing(slideAnim, { toValue: 0, duration: 240, useNativeDriver: true }),
+    ]).start();
+  }, [fadeAnim, slideAnim]);
 
   useEffect(() => {
     let mounted = true;
@@ -86,6 +124,7 @@ function CodeServerFlow() {
       if (!mounted) return;
       setSettings(loadedSettings);
       setMaxReachedStep(loadedSettings.currentStep);
+      setPaired(loadedSettings.termuxConnected);
       setHistory(loadedHistory);
       setBridgeStatus(status);
 
@@ -109,6 +148,7 @@ function CodeServerFlow() {
     })();
     return () => {
       mounted = false;
+      if (toastTimer.current) clearTimeout(toastTimer.current);
     };
   }, []);
 
@@ -122,8 +162,9 @@ function CodeServerFlow() {
     (step: FlowStep) => {
       setMaxReachedStep((prev) => (step > prev ? step : prev));
       updateSettings({ ...settings, currentStep: step });
+      animateStep();
     },
-    [settings, updateSettings]
+    [animateStep, settings, updateSettings]
   );
 
   const openDrawer = (title: string, result: TermuxDispatchResult) => {
@@ -132,7 +173,7 @@ function CodeServerFlow() {
     setDrawerVisible(true);
   };
 
-  const handleRefreshCodespaces = useCallback(
+  const handleRefresh = useCallback(
     async (tokenOverride?: string, forceLive?: boolean) => {
       const useLive = forceLive ?? !settings.demoMode;
       const activeToken = (tokenOverride ?? settings.githubToken).trim();
@@ -140,6 +181,7 @@ function CodeServerFlow() {
       if (!useLive) {
         setGithubUser(null);
         setCodespaces(DEMO_CODESPACES);
+        showToast('Codespaces up to date');
         return;
       }
       if (!activeToken) {
@@ -154,6 +196,7 @@ function CodeServerFlow() {
         ]);
         setGithubUser(user);
         setCodespaces(list);
+        showToast('Codespaces up to date');
         if (list.length > 0 && !list.some((c) => c.name === settings.selectedCodespaceName)) {
           updateSettings({
             ...settings,
@@ -168,161 +211,170 @@ function CodeServerFlow() {
         setLoading(false);
       }
     },
-    [settings, updateSettings]
+    [settings, showToast, updateSettings]
   );
-
-  const handleStartAndContinue = async (cs: Codespace) => {
-    try {
-      await Haptics.selectionAsync();
-    } catch {
-      // ignore
-    }
-    setError(null);
-    if (cs.state !== 'Available') {
-      if (settings.demoMode || cs.isDemo) {
-        setCodespaces((prev) =>
-          prev.map((item) => (item.id === cs.id ? { ...item, state: 'Available' } : item))
-        );
-      } else {
-        setBusyId(cs.id);
-        try {
-          await startGitHubCodespace(settings.githubToken, cs.name);
-        } catch (err) {
-          setError(err instanceof Error ? err.message : 'Could not start Codespace.');
-          setBusyId(null);
-          return;
-        } finally {
-          setBusyId(null);
-        }
-      }
-    }
-    setMaxReachedStep((prev) => (prev < 2 ? 2 : prev));
-    updateSettings({
-      ...settings,
-      selectedCodespaceName: cs.name,
-      currentStep: 2,
-    });
-  };
 
   const handleCreateCodespace = async (repo: string) => {
     if (settings.demoMode) {
-      const slug = `${repo.replace('/', '-').toLowerCase()}-${Math.random()
-        .toString(36)
-        .slice(2, 6)}`;
+      const slug = `${repo.replace('/', '-').toLowerCase()}-${codespaces.length}`;
+      const display = repo.includes('/') ? repo.split('/')[1] : repo;
       const demo: Codespace = {
         id: `demo-${Date.now()}`,
         name: slug,
-        displayName: repo.split('/')[1] || repo,
+        displayName: display,
         repository: repo,
         branch: 'main',
-        state: 'Available',
+        state: 'Shutdown',
         machineName: '4 cores • 16 GB RAM',
         lastUsedAt: 'Just now',
         webUrl: 'https://github.com/codespaces',
         isDemo: true,
       };
-      setCodespaces((prev) => [demo, ...prev]);
-      updateSettings({ ...settings, selectedCodespaceName: demo.name });
+      setCodespaces((prev) => [...prev, demo]);
+      showToast('Codespace created');
       return;
     }
     const created = await createGitHubCodespace(settings.githubToken, repo, 'main');
     setCodespaces((prev) => [created, ...prev]);
     updateSettings({ ...settings, selectedCodespaceName: created.name });
+    showToast('Codespace created');
   };
 
-  const handleConnectBridge = async () => {
-    if (!selectedCodespace) return;
-    setConnectingTermux(true);
+  const handlePrimaryAction = async () => {
     try {
-      const cmd = buildConnectTermuxCommand(selectedCodespace.name);
-      const result = await dispatchCommandToTermux(cmd, false);
-      setMaxReachedStep((prev) => (prev < 3 ? 3 : prev));
-      updateSettings({
-        ...settings,
-        termuxConnected: true,
-        currentStep: 3,
-      });
-      if (!result.dispatched) {
-        openDrawer('Connect Termux & SSH', result);
-      }
-    } finally {
-      setConnectingTermux(false);
-    }
-  };
-
-  const handleBootstrapBridge = async () => {
-    const cmd = buildBootstrapCommand();
-    const result = await dispatchCommandToTermux(cmd, false);
-    openDrawer('Auto-Install Termux Bridge', result);
-  };
-
-  const handleInstallAndLaunchAgent = async (agentId: AgentId) => {
-    const csName = selectedCodespace?.name || 'your-codespace';
-    const agent = AGENT_MAP[agentId];
-    const cmd = buildInstallAndOpenAgentCommand(agentId, csName);
-    const result = await dispatchCommandToTermux(cmd, false);
-    setMaxReachedStep(4);
-    updateSettings({
-      ...settings,
-      selectedAgent: agentId,
-      installedAgents: {
-        ...settings.installedAgents,
-        [agentId]: true,
-      },
-      currentStep: 4,
-    });
-    if (!result.dispatched) {
-      openDrawer(`Install & Open ${agent.name}`, result);
-    }
-  };
-
-  const handleInstallAllAgents = async () => {
-    const csName = selectedCodespace?.name || 'your-codespace';
-    const cmd = buildInstallAllAgentsCommand(csName);
-    const result = await dispatchCommandToTermux(cmd, false);
-    updateSettings({
-      ...settings,
-      installedAgents: { antigravity: true, claude: true, codex: true },
-    });
-    openDrawer('Install All 3 Agents', result);
-  };
-
-  const handleSendPrompt = async (prompt: string) => {
-    try {
-      await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+      await Haptics.selectionAsync();
     } catch {
       // ignore
     }
-    const csName = selectedCodespace?.name || 'your-codespace';
-    const agentId = settings.selectedAgent;
-    const agent = AGENT_MAP[agentId];
-    const cmd = buildRelayPromptCommand(agentId, prompt, csName);
+
+    const step = settings.currentStep;
+
+    if (step === 1) {
+      if (!selectedCodespace) return;
+      if (selectedCodespace.state !== 'Available' && !settings.demoMode && !selectedCodespace.isDemo) {
+        try {
+          await startGitHubCodespace(settings.githubToken, selectedCodespace.name);
+        } catch (err) {
+          setError(err instanceof Error ? err.message : 'Could not start Codespace.');
+          return;
+        }
+      }
+      goToStep(2);
+      return;
+    }
+
+    if (step === 2) {
+      if (!paired) {
+        setConnecting(true);
+        const cmd = buildConnectTermuxCommand(selectedCodespace?.name || 'HackdayTIU');
+        const result = await dispatchCommandToTermux(cmd, false);
+        setTimeout(() => {
+          setConnecting(false);
+          setPaired(true);
+          updateSettings({ ...settings, termuxConnected: true });
+          if (result.dispatched) {
+            showToast('Tunnel open');
+          } else {
+            openDrawer('Connect Termux & SSH', result);
+          }
+        }, 700);
+        return;
+      }
+      goToStep(3);
+      return;
+    }
+
+    if (step === 3) {
+      const csName = selectedCodespace?.name || 'HackdayTIU';
+      const cmd = settings.installAllAgents
+        ? buildInstallAllAgentsCommand(csName)
+        : buildInstallAndOpenAgentCommand(settings.selectedAgent, csName);
+      const result = await dispatchCommandToTermux(cmd, false);
+      updateSettings({
+        ...settings,
+        currentStep: 4,
+        installedAgents: settings.installAllAgents
+          ? { antigravity: true, claude: true, codex: true }
+          : { ...settings.installedAgents, [settings.selectedAgent]: true },
+      });
+      setMaxReachedStep(4);
+      animateStep();
+      if (!result.dispatched) {
+        openDrawer(
+          settings.installAllAgents
+            ? 'Install all three agents'
+            : `Install and open ${AGENT_MAP[settings.selectedAgent].name}`,
+          result
+        );
+      } else {
+        showToast('Installing in Termux');
+      }
+      return;
+    }
+
+    // Step 4: Send prompt to open agent shell via Termux SSH
+    const clean = prompt.trim();
+    if (!clean) {
+      showToast('Write a prompt first');
+      return;
+    }
+    const csName = selectedCodespace?.name || 'HackdayTIU';
+    const agentId: AgentId = settings.selectedAgent;
+    const cmd = buildRelayPromptCommand(agentId, clean, csName);
     const result = await dispatchCommandToTermux(cmd, false);
 
     const entry: PromptHistoryItem = {
       id: `${Date.now()}`,
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       agentId,
-      prompt,
+      prompt: clean,
       command: cmd,
       dispatched: result.dispatched,
       statusLabel: result.dispatched ? 'Sent' : 'Copied',
     };
-
     setHistory((prev) => {
       const next = [entry, ...prev].slice(0, 30);
       savePromptHistory(next);
       return next;
     });
+    setPrompt('');
 
-    if (!result.dispatched) {
-      openDrawer(`Send to ${agent.shortName} Shell`, result);
+    if (result.dispatched) {
+      showToast('Sent. Opening the live shell');
+    } else {
+      showToast('Copied. Paste it into Termux');
+      openDrawer(`Send to ${AGENT_MAP[agentId].name}`, result);
     }
   };
+
+  if (!fontsLoaded) {
+    return (
+      <SafeAreaView style={styles.safeArea}>
+        <StatusBar style="light" />
+      </SafeAreaView>
+    );
+  }
+
+  const csLabel = selectedCodespace?.displayName || 'HackdayTIU';
+  const ctaLabel =
+    settings.currentStep === 1
+      ? `Use ${csLabel}`
+      : settings.currentStep === 2
+      ? connecting
+        ? 'Connecting…'
+        : paired
+        ? 'Continue'
+        : 'Connect Termux and SSH'
+      : settings.currentStep === 3
+      ? settings.installAllAgents
+        ? 'Install all three'
+        : `Install and open ${AGENT_MAP[settings.selectedAgent].name}`
+      : 'Send to agent';
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
       <StatusBar style="light" />
+
       <StepHeader
         currentStep={settings.currentStep}
         maxReachedStep={maxReachedStep}
@@ -330,7 +382,12 @@ function CodeServerFlow() {
         demoMode={settings.demoMode}
       />
 
-      <View style={styles.body}>
+      <Animated.View
+        style={[
+          styles.main,
+          { opacity: fadeAnim, transform: [{ translateX: slideAnim }] },
+        ]}
+      >
         {settings.currentStep === 1 ? (
           <Step1Codespace
             codespaces={codespaces}
@@ -340,27 +397,24 @@ function CodeServerFlow() {
             githubUser={githubUser}
             loading={loading}
             error={error}
-            busyId={busyId}
             onSelect={(name) => updateSettings({ ...settings, selectedCodespaceName: name })}
-            onStartAndContinue={handleStartAndContinue}
             onConnectGitHub={(token) => {
               const next = { ...settings, githubToken: token, demoMode: false };
               updateSettings(next);
-              handleRefreshCodespaces(token, true);
+              handleRefresh(token, true);
             }}
             onUseDemo={() => {
-              const next = {
+              updateSettings({
                 ...settings,
                 demoMode: true,
                 selectedCodespaceName: DEMO_CODESPACES[0].name,
-              };
-              updateSettings(next);
+              });
               setGithubUser(null);
               setCodespaces(DEMO_CODESPACES);
               setError(null);
             }}
             onCreateCodespace={handleCreateCodespace}
-            onRefresh={() => handleRefreshCodespaces()}
+            onRefresh={() => handleRefresh()}
           />
         ) : null}
 
@@ -368,20 +422,9 @@ function CodeServerFlow() {
           <Step2Termux
             codespace={selectedCodespace}
             bridgeStatus={bridgeStatus}
-            connecting={connectingTermux}
-            onRefreshStatus={refreshBridge}
-            onConnectBridge={handleConnectBridge}
-            onBootstrapBridge={handleBootstrapBridge}
-            onViewCommand={() => {
-              const cmd = buildConnectTermuxCommand(selectedCodespace?.name || 'your-codespace');
-              openDrawer('Termux SSH Bridge Command', {
-                dispatched: false,
-                copied: false,
-                command: cmd,
-                mode: 'clipboard-fallback',
-                message: 'Run this in Termux to connect SSH inside a persistent tmux session.',
-              });
-            }}
+            paired={paired}
+            connecting={connecting}
+            onCopyToast={showToast}
           />
         ) : null}
 
@@ -389,10 +432,13 @@ function CodeServerFlow() {
           <Step3Agent
             codespace={selectedCodespace}
             selectedAgent={settings.selectedAgent}
-            installedAgents={settings.installedAgents}
-            onSelectAgent={(id) => updateSettings({ ...settings, selectedAgent: id })}
-            onInstallAndLaunch={handleInstallAndLaunchAgent}
-            onInstallAll={handleInstallAllAgents}
+            installAll={settings.installAllAgents}
+            onSelectAgent={(id) =>
+              updateSettings({ ...settings, selectedAgent: id, installAllAgents: false })
+            }
+            onToggleInstallAll={() =>
+              updateSettings({ ...settings, installAllAgents: !settings.installAllAgents })
+            }
           />
         ) : null}
 
@@ -400,12 +446,12 @@ function CodeServerFlow() {
           <Step4Prompt
             codespace={selectedCodespace}
             selectedAgent={settings.selectedAgent}
+            installAll={settings.installAllAgents}
+            prompt={prompt}
             history={history}
-            onChangeAgent={(id) => updateSettings({ ...settings, selectedAgent: id })}
-            onSendPrompt={handleSendPrompt}
-            onJumpStep={goToStep}
+            onChangePrompt={setPrompt}
             onInspectHistory={(item) =>
-              openDrawer(`${AGENT_MAP[item.agentId].shortName} Prompt Payload`, {
+              openDrawer(`${AGENT_MAP[item.agentId].name} prompt`, {
                 dispatched: item.dispatched,
                 copied: true,
                 command: item.command,
@@ -415,6 +461,33 @@ function CodeServerFlow() {
             }
           />
         ) : null}
+      </Animated.View>
+
+      <Toast message={toastMsg} />
+
+      {/* Exact Footer from CodeServer.html */}
+      <View style={styles.footer}>
+        {settings.currentStep > 1 ? (
+          <Pressable
+            onPress={() => goToStep((settings.currentStep - 1) as FlowStep)}
+            accessibilityLabel="Back"
+            style={({ pressed }) => [styles.backBtn, pressed && { opacity: 0.78 }]}
+          >
+            <Ionicons name="chevron-back" size={22} color={COLORS.text} />
+          </Pressable>
+        ) : null}
+
+        <Pressable
+          onPress={handlePrimaryAction}
+          style={({ pressed }) => [
+            styles.goBtn,
+            pressed && { transform: [{ scale: 0.985 }] },
+          ]}
+        >
+          <Text style={styles.goText} numberOfLines={1}>
+            {ctaLabel}
+          </Text>
+        </Pressable>
       </View>
 
       <PayloadDrawer
@@ -422,6 +495,7 @@ function CodeServerFlow() {
         title={drawerTitle}
         result={drawerResult}
         onClose={() => setDrawerVisible(false)}
+        onCopied={() => showToast('Copied. Paste it into Termux')}
       />
     </SafeAreaView>
   );
@@ -430,7 +504,7 @@ function CodeServerFlow() {
 export default function App() {
   return (
     <SafeAreaProvider>
-      <CodeServerFlow />
+      <CodeServerApp />
     </SafeAreaProvider>
   );
 }
@@ -440,8 +514,37 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: COLORS.bg,
   },
-  body: {
+  main: {
     flex: 1,
-    backgroundColor: COLORS.bg,
+  },
+  footer: {
+    flexDirection: 'row',
+    gap: 10,
+    paddingHorizontal: 22,
+    paddingTop: 12,
+    paddingBottom: 18,
+  },
+  backBtn: {
+    width: 56,
+    height: 56,
+    borderRadius: RADIUS.card,
+    borderWidth: 1,
+    borderColor: COLORS.line,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  goBtn: {
+    flex: 1,
+    height: 56,
+    borderRadius: RADIUS.card,
+    backgroundColor: COLORS.accent,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 16,
+  },
+  goText: {
+    color: COLORS.accentInk,
+    fontFamily: FONTS.headBold,
+    fontSize: 17,
   },
 });

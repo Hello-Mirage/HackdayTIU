@@ -1,310 +1,364 @@
 import { Ionicons } from '@expo/vector-icons';
-import { LinearGradient } from 'expo-linear-gradient';
-import React from 'react';
+import React, { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { openTermuxOrInstall } from '../services/termux';
-import { COLORS, GRADIENTS, RADIUS } from '../theme/tokens';
+import { TERMUX_ONE_LINER } from '../data/catalog';
+import { copyCommand, openTermuxOrInstall } from '../services/termux';
+import { COLORS, FONTS, RADIUS } from '../theme/tokens';
 import { Codespace, TermuxBridgeStatus } from '../types';
 
 interface Step2TermuxProps {
   codespace: Codespace | null;
   bridgeStatus: TermuxBridgeStatus;
+  paired: boolean;
   connecting: boolean;
-  onRefreshStatus: () => void;
-  onConnectBridge: () => void;
-  onBootstrapBridge: () => void;
-  onViewCommand: () => void;
+  onCopyToast: (msg: string) => void;
 }
 
 export function Step2Termux({
   codespace,
   bridgeStatus,
+  paired,
   connecting,
-  onRefreshStatus,
-  onConnectBridge,
-  onBootstrapBridge,
-  onViewCommand,
+  onCopyToast,
 }: Step2TermuxProps) {
+  const [openKey, setOpenKey] = useState<'install' | 'pkg' | 'ssh' | null>(null);
+  const csName = codespace?.displayName || 'HackdayTIU';
+  const sshCmd = `gh cs ssh -c ${codespace?.name || csName} -- -o ServerAliveInterval=30`;
+
   const readyNative =
     bridgeStatus.nativeBridge && bridgeStatus.installed && bridgeStatus.hasPermission;
+  const termuxLive = paired || connecting || readyNative;
+  const cloudLive = paired;
 
-  const statusHeadline = readyNative
-    ? 'Termux Bridge Ready'
-    : bridgeStatus.nativeBridge && !bridgeStatus.installed
-    ? 'Termux Not Installed'
-    : bridgeStatus.nativeBridge && !bridgeStatus.hasPermission
-    ? 'Permission Needed'
-    : 'Clipboard Bridge Active';
+  const statusTitle = paired
+    ? 'Tunnel open'
+    : connecting
+    ? 'Connecting…'
+    : readyNative
+    ? 'Termux bridge ready'
+    : 'Clipboard bridge ready';
 
-  const statusColor = readyNative ? COLORS.emerald : COLORS.cyan;
+  const statusDesc = paired
+    ? 'Termux is paired and SSH is running.'
+    : connecting
+    ? `Opening persistent SSH session to ${csName}.`
+    : readyNative
+    ? 'Native RUN_COMMAND service execution enabled.'
+    : 'Preview mode: each command is copied for you, so Termux runs it in one paste.';
+
+  const toggle = (key: 'install' | 'pkg' | 'ssh') => {
+    setOpenKey((prev) => (prev === key ? null : key));
+  };
+
+  const handleCopy = async (cmd: string) => {
+    await copyCommand(cmd);
+    onCopyToast('Copied. Paste it into Termux');
+  };
 
   return (
-    <View style={styles.screen}>
-      <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
-        <View style={styles.hero}>
-          <Text style={styles.stepTag}>STEP 2 OF 4</Text>
-          <Text style={styles.title}>Connect Termux{'\n'}Bridge</Text>
-          <Text style={styles.subtitle}>
-            We pair with the Termux app on your phone and open a persistent SSH tunnel to{' '}
-            <Text style={styles.highlight}>{codespace?.displayName || 'your Codespace'}</Text>.
-          </Text>
-        </View>
+    <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
+      <Text style={styles.count}>Step 2 of 4</Text>
+      <Text style={styles.h1}>Connect the Termux bridge</Text>
+      <Text style={styles.lead}>
+        We pair with Termux on your phone and open a lasting SSH tunnel to{' '}
+        <Text style={styles.bold}>{csName}</Text>.
+      </Text>
 
-        {/* Minimal visual bridge diagram */}
-        <View style={styles.bridgeCard}>
-          <View style={styles.nodeRow}>
-            <View style={styles.node}>
-              <Ionicons name="phone-portrait-outline" size={20} color={COLORS.cyan} />
-              <Text style={styles.nodeLabel}>CodeServer</Text>
-            </View>
-            <View style={[styles.connector, { backgroundColor: statusColor }]} />
-            <View style={[styles.node, readyNative && styles.nodeReady]}>
-              <Ionicons name="terminal" size={20} color={statusColor} />
-              <Text style={styles.nodeLabel}>Termux</Text>
-            </View>
-            <View style={styles.connector} />
-            <View style={styles.node}>
-              <Ionicons name="cloud-outline" size={20} color={COLORS.violet} />
-              <Text style={styles.nodeLabel} numberOfLines={1}>
-                {codespace?.displayName || 'Codespace'}
-              </Text>
-            </View>
+      {/* Chain card (exact from CodeServer.html) */}
+      <View style={styles.chain}>
+        <View style={styles.nodes}>
+          <View style={styles.node}>
+            <Ionicons name="phone-portrait-outline" size={20} color={COLORS.accent} />
+            <Text style={styles.nodeText} numberOfLines={1}>
+              CodeServer
+            </Text>
           </View>
 
-          <View style={styles.statusDivider} />
+          <View style={[styles.wire, styles.wireLive]} />
 
-          <View style={styles.statusRow}>
-            <View style={[styles.statusDot, { backgroundColor: statusColor }]} />
-            <View style={{ flex: 1 }}>
-              <Text style={styles.statusTitle}>{statusHeadline}</Text>
-              <Text style={styles.statusSub}>
-                {readyNative
-                  ? 'Direct RUN_COMMAND service execution enabled.'
-                  : bridgeStatus.nativeBridge
-                  ? 'Install Termux (F-Droid) and allow RUN_COMMAND permission.'
-                  : 'Running in preview mode — commands auto-copy so Termux runs them in one paste.'}
+          <View style={styles.node}>
+            <Ionicons
+              name="terminal-outline"
+              size={20}
+              color={termuxLive ? COLORS.accent : COLORS.muted}
+            />
+            <Text style={styles.nodeText} numberOfLines={1}>
+              Termux
+            </Text>
+          </View>
+
+          <View style={[styles.wire, (connecting || cloudLive) && styles.wireLive]} />
+
+          <View style={styles.node}>
+            <Ionicons
+              name="cloud-outline"
+              size={20}
+              color={cloudLive ? COLORS.accent : COLORS.muted}
+            />
+            <Text style={styles.nodeText} numberOfLines={1}>
+              {csName}
+            </Text>
+          </View>
+        </View>
+
+        <View style={styles.status}>
+          <View style={[styles.statusDot, (paired || readyNative) && styles.statusDotOk]} />
+          <View style={{ flex: 1 }}>
+            <Text style={styles.statusTitle}>{statusTitle}</Text>
+            <Text style={styles.statusDesc}>{statusDesc}</Text>
+          </View>
+        </View>
+      </View>
+
+      {/* Accordion 1: Install Termux */}
+      <View style={styles.acc}>
+        <Pressable onPress={() => toggle('install')} style={styles.accHead}>
+          <Ionicons name="download-outline" size={20} color={COLORS.text} />
+          <View style={{ flex: 1 }}>
+            <Text style={styles.accTitle}>Install Termux</Text>
+            <Text style={styles.accSub}>Use the F-Droid build, it supports external apps</Text>
+          </View>
+          <Ionicons
+            name={openKey === 'install' ? 'chevron-down' : 'chevron-forward'}
+            size={18}
+            color={COLORS.idle}
+          />
+        </Pressable>
+        {openKey === 'install' ? (
+          <View style={styles.accBody}>
+            <Text style={styles.accLead}>
+              The Play Store version is outdated. Install Termux from F-Droid, then open it once
+              before continuing.
+            </Text>
+            <Pressable
+              onPress={() => openTermuxOrInstall()}
+              style={({ pressed }) => [styles.copyBtn, pressed && { opacity: 0.8 }]}
+            >
+              <Text style={styles.copyText}>
+                {bridgeStatus.installed ? 'Open Termux' : 'Open F-Droid'}
               </Text>
-            </View>
-            <Pressable onPress={onRefreshStatus} style={styles.recheckBtn}>
-              <Ionicons name="refresh" size={16} color={COLORS.textSecondary} />
             </Pressable>
           </View>
-        </View>
-
-        {/* Helpful secondary action rows */}
-        <View style={styles.actionsList}>
-          <Pressable
-            onPress={() => openTermuxOrInstall()}
-            style={({ pressed }) => [styles.actionRow, pressed && { opacity: 0.8 }]}
-          >
-            <Ionicons name="download-outline" size={18} color={COLORS.cyan} />
-            <View style={{ flex: 1 }}>
-              <Text style={styles.actionTitle}>
-                {bridgeStatus.installed ? 'Open Termux App' : 'Install Termux (F-Droid)'}
-              </Text>
-              <Text style={styles.actionSub}>Recommended build with external app support</Text>
-            </View>
-            <Ionicons name="chevron-forward" size={16} color={COLORS.textMuted} />
-          </Pressable>
-
-          <Pressable
-            onPress={onBootstrapBridge}
-            style={({ pressed }) => [styles.actionRow, pressed && { opacity: 0.8 }]}
-          >
-            <Ionicons name="construct-outline" size={18} color={COLORS.emerald} />
-            <View style={{ flex: 1 }}>
-              <Text style={styles.actionTitle}>Auto-Install Termux Packages</Text>
-              <Text style={styles.actionSub}>openssh • gh • tmux • nodejs • allow-external-apps</Text>
-            </View>
-            <Ionicons name="chevron-forward" size={16} color={COLORS.textMuted} />
-          </Pressable>
-
-          <Pressable
-            onPress={onViewCommand}
-            style={({ pressed }) => [styles.actionRow, pressed && { opacity: 0.8 }]}
-          >
-            <Ionicons name="code-slash-outline" size={18} color={COLORS.textSecondary} />
-            <View style={{ flex: 1 }}>
-              <Text style={styles.actionTitle}>View SSH Bridge Command</Text>
-              <Text style={styles.actionSub}>Inspect or copy the exact tmux + gh ssh script</Text>
-            </View>
-            <Ionicons name="chevron-forward" size={16} color={COLORS.textMuted} />
-          </Pressable>
-        </View>
-      </ScrollView>
-
-      <View style={styles.footer}>
-        <Pressable
-          disabled={connecting}
-          onPress={onConnectBridge}
-          style={({ pressed }) => [styles.ctaWrap, pressed && { opacity: 0.88 }]}
-        >
-          <LinearGradient
-            colors={GRADIENTS.primaryBtn}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 1 }}
-            style={styles.cta}
-          >
-            <Ionicons name="link" size={18} color="#FFF" />
-            <Text style={styles.ctaText}>
-              {connecting ? 'Connecting...' : 'Connect Termux & SSH'}
-            </Text>
-          </LinearGradient>
-        </Pressable>
+        ) : null}
       </View>
-    </View>
+
+      {/* Accordion 2: Install packages */}
+      <View style={styles.acc}>
+        <Pressable onPress={() => toggle('pkg')} style={styles.accHead}>
+          <Ionicons name="construct-outline" size={20} color={COLORS.text} />
+          <View style={{ flex: 1 }}>
+            <Text style={styles.accTitle}>Install packages</Text>
+            <Text style={styles.accSub}>openssh, gh, tmux, nodejs</Text>
+          </View>
+          <Ionicons
+            name={openKey === 'pkg' ? 'chevron-down' : 'chevron-forward'}
+            size={18}
+            color={COLORS.idle}
+          />
+        </Pressable>
+        {openKey === 'pkg' ? (
+          <View style={styles.accBody}>
+            <View style={styles.cmdBox}>
+              <Text style={styles.cmdText} selectable>
+                {TERMUX_ONE_LINER}
+              </Text>
+            </View>
+            <Pressable
+              onPress={() => handleCopy(TERMUX_ONE_LINER)}
+              style={({ pressed }) => [styles.copyBtn, pressed && { opacity: 0.8 }]}
+            >
+              <Text style={styles.copyText}>Copy command</Text>
+            </Pressable>
+          </View>
+        ) : null}
+      </View>
+
+      {/* Accordion 3: SSH bridge command */}
+      <View style={styles.acc}>
+        <Pressable onPress={() => toggle('ssh')} style={styles.accHead}>
+          <Ionicons name="code-slash-outline" size={20} color={COLORS.text} />
+          <View style={{ flex: 1 }}>
+            <Text style={styles.accTitle}>SSH bridge command</Text>
+            <Text style={styles.accSub}>Run it yourself if you prefer</Text>
+          </View>
+          <Ionicons
+            name={openKey === 'ssh' ? 'chevron-down' : 'chevron-forward'}
+            size={18}
+            color={COLORS.idle}
+          />
+        </Pressable>
+        {openKey === 'ssh' ? (
+          <View style={styles.accBody}>
+            <View style={styles.cmdBox}>
+              <Text style={styles.cmdText} selectable>
+                {sshCmd}
+              </Text>
+            </View>
+            <Pressable
+              onPress={() => handleCopy(sshCmd)}
+              style={({ pressed }) => [styles.copyBtn, pressed && { opacity: 0.8 }]}
+            >
+              <Text style={styles.copyText}>Copy command</Text>
+            </Pressable>
+          </View>
+        ) : null}
+      </View>
+    </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: {
-    flex: 1,
-  },
   scroll: {
-    paddingHorizontal: 20,
-    paddingTop: 14,
-    paddingBottom: 24,
-    gap: 20,
+    paddingHorizontal: 22,
+    paddingTop: 22,
+    paddingBottom: 18,
   },
-  hero: {
-    gap: 8,
+  count: {
+    color: COLORS.accent,
+    fontFamily: FONTS.bodyMedium,
+    fontSize: 13,
+    marginBottom: 8,
   },
-  stepTag: {
-    color: COLORS.cyan,
-    fontSize: 11,
-    fontWeight: '800',
-    letterSpacing: 1.2,
-  },
-  title: {
+  h1: {
     color: COLORS.text,
-    fontSize: 32,
+    fontFamily: FONTS.headBold,
+    fontSize: 34,
     lineHeight: 37,
-    fontWeight: '900',
-    letterSpacing: -0.9,
+    letterSpacing: -0.7,
+    marginBottom: 12,
   },
-  subtitle: {
-    color: COLORS.textSecondary,
-    fontSize: 14,
-    lineHeight: 20,
+  lead: {
+    color: COLORS.muted,
+    fontFamily: FONTS.body,
+    fontSize: 16,
+    lineHeight: 23,
+    marginBottom: 22,
   },
-  highlight: {
+  bold: {
     color: COLORS.text,
-    fontWeight: '700',
+    fontFamily: FONTS.bodySemi,
   },
-  bridgeCard: {
-    backgroundColor: COLORS.surface,
-    borderRadius: RADIUS.xl,
-    borderWidth: 1,
-    borderColor: COLORS.borderStrong,
+  chain: {
+    backgroundColor: COLORS.panel,
+    borderRadius: RADIUS.chain,
     padding: 18,
-    gap: 16,
+    marginBottom: 14,
   },
-  nodeRow: {
+  nodes: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
     gap: 6,
   },
   node: {
+    flex: 1,
+    backgroundColor: COLORS.bg,
+    borderRadius: RADIUS.node,
+    paddingTop: 14,
+    paddingBottom: 12,
+    paddingHorizontal: 4,
     alignItems: 'center',
     gap: 6,
-    flex: 1,
-    paddingVertical: 12,
-    paddingHorizontal: 6,
-    backgroundColor: COLORS.terminalBg,
-    borderRadius: RADIUS.md,
-    borderWidth: 1,
-    borderColor: COLORS.border,
   },
-  nodeReady: {
-    borderColor: 'rgba(52, 211, 153, 0.4)',
-  },
-  nodeLabel: {
+  nodeText: {
     color: COLORS.text,
-    fontSize: 11,
-    fontWeight: '700',
+    fontFamily: FONTS.bodySemi,
+    fontSize: 12.5,
   },
-  connector: {
+  wire: {
     width: 18,
-    height: 2,
-    borderRadius: 99,
-    backgroundColor: 'rgba(148,163,184,0.35)',
+    height: 3,
+    borderRadius: 2,
+    backgroundColor: COLORS.line,
   },
-  statusDivider: {
-    height: 1,
-    backgroundColor: COLORS.border,
+  wireLive: {
+    backgroundColor: COLORS.accent,
   },
-  statusRow: {
+  status: {
     flexDirection: 'row',
-    alignItems: 'center',
-    gap: 11,
+    gap: 12,
+    alignItems: 'flex-start',
+    marginTop: 16,
+    paddingTop: 16,
+    borderTopWidth: 1,
+    borderTopColor: COLORS.line,
   },
   statusDot: {
-    width: 9,
-    height: 9,
+    width: 10,
+    height: 10,
     borderRadius: 99,
+    backgroundColor: COLORS.accent,
+    marginTop: 6,
+  },
+  statusDotOk: {
+    backgroundColor: COLORS.ok,
   },
   statusTitle: {
     color: COLORS.text,
-    fontSize: 14,
-    fontWeight: '800',
+    fontFamily: FONTS.headBold,
+    fontSize: 17,
   },
-  statusSub: {
-    color: COLORS.textSecondary,
-    fontSize: 12,
-    lineHeight: 17,
+  statusDesc: {
+    color: COLORS.muted,
+    fontFamily: FONTS.body,
+    fontSize: 14,
+    lineHeight: 20,
     marginTop: 2,
   },
-  recheckBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 99,
-    backgroundColor: COLORS.terminalBg,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  actionsList: {
-    gap: 10,
-  },
-  actionRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 13,
-    backgroundColor: COLORS.surfaceSoft,
-    borderRadius: RADIUS.lg,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    padding: 14,
-  },
-  actionTitle: {
-    color: COLORS.text,
-    fontSize: 14,
-    fontWeight: '700',
-  },
-  actionSub: {
-    color: COLORS.textMuted,
-    fontSize: 11,
-    marginTop: 2,
-  },
-  footer: {
-    paddingHorizontal: 20,
-    paddingTop: 10,
-    paddingBottom: 18,
-  },
-  ctaWrap: {
-    borderRadius: RADIUS.lg,
+  acc: {
+    backgroundColor: COLORS.panel,
+    borderRadius: RADIUS.card,
+    marginBottom: 10,
     overflow: 'hidden',
   },
-  cta: {
+  accHead: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    paddingVertical: 16,
+    gap: 14,
+    padding: 16,
   },
-  ctaText: {
-    color: '#FFF',
-    fontSize: 15,
-    fontWeight: '800',
+  accTitle: {
+    color: COLORS.text,
+    fontFamily: FONTS.headBold,
+    fontSize: 17,
+  },
+  accSub: {
+    color: COLORS.muted,
+    fontFamily: FONTS.body,
+    fontSize: 14,
+    marginTop: 1,
+  },
+  accBody: {
+    paddingHorizontal: 16,
+    paddingBottom: 16,
+    gap: 10,
+  },
+  accLead: {
+    color: COLORS.muted,
+    fontFamily: FONTS.body,
+    fontSize: 14.5,
+    lineHeight: 21,
+  },
+  cmdBox: {
+    backgroundColor: COLORS.bg,
+    borderRadius: RADIUS.cmd,
+    padding: 12,
+  },
+  cmdText: {
+    color: COLORS.text,
+    fontFamily: FONTS.mono,
+    fontSize: 12.5,
+    lineHeight: 19,
+  },
+  copyBtn: {
+    alignSelf: 'flex-start',
+    backgroundColor: COLORS.raise,
+    borderRadius: RADIUS.copy,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+  },
+  copyText: {
+    color: COLORS.text,
+    fontFamily: FONTS.bodyMedium,
+    fontSize: 14,
   },
 });
