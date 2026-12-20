@@ -13,7 +13,7 @@ import { useFonts } from 'expo-font';
 import * as Haptics from 'expo-haptics';
 import { StatusBar } from 'expo-status-bar';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, AppState, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Animated, AppState, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { AgentSignInModal } from './src/components/AgentSignInModal';
 import { BuiltInTerminalModal } from './src/components/BuiltInTerminalModal';
@@ -214,6 +214,14 @@ function CodeServerApp() {
         chunks.push(`(exit ${evt.exitCode})`);
       }
       setLiveOutput(chunks.join('\n\n'));
+      const authUrlMatch =
+        evt.stdout.match(/CODESERVER_AUTH_URL=(https:\/\/\S+)/) ||
+        evt.stdout.match(/(https:\/\/accounts\.google\.com[^\s"')>]+)/);
+      if (authUrlMatch?.[1]) {
+        const authUrl = authUrlMatch[1];
+        showToast('Opening sign-in in Chrome…');
+        Linking.openURL(authUrl).catch(() => {});
+      }
       const lowerErr = `${evt.errmsg} ${evt.stderr}`.toLowerCase();
       if (
         lowerErr.includes('allow-external-apps') ||

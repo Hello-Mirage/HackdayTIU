@@ -342,10 +342,29 @@ export function buildAgentLoginCommand(
   );
   const sshCmd = `gh codespace ssh -c ${cs} -- -t "printf '%s' '${remoteB64}' | base64 -d > ~/.codeserver_agent.sh && bash ~/.codeserver_agent.sh"`;
 
+  const authUrlWatcher =
+    agentId === 'antigravity'
+      ? [
+          '(for i in $(seq 1 30); do',
+          '  sleep 1',
+          `  AUTH_URL=$(tmux capture-pane -pt ${SESSION_NAME} -S -120 2>/dev/null | grep -oE 'https://accounts\\.google\\.com[^[:space:]"'\''>)]+' | tail -n 1)`,
+          '  if [ -z "$AUTH_URL" ]; then',
+          `    AUTH_URL=$(tmux capture-pane -pt ${SESSION_NAME} -S -120 2>/dev/null | grep -oE 'https://[^[:space:]"'\''>)]*(oauth|signin|login|auth)[^[:space:]"'\''>)]*' | tail -n 1)`,
+          '  fi',
+          '  if [ -n "$AUTH_URL" ]; then',
+          '    echo "CODESERVER_AUTH_URL=$AUTH_URL"',
+          '    command -v termux-open-url >/dev/null 2>&1 && termux-open-url "$AUTH_URL" || true',
+          '    break',
+          '  fi',
+          'done) &',
+        ]
+      : [];
+
   const script = [
     termuxBootstrapBlock(`Sign in to ${agent.name}`, keys?.ghToken),
     codespaceCheckBlock(codespaceName, isDemo),
     `echo "[3/3] Launching ${agent.name} sign-in inside ${codespaceName}..."`,
+    ...authUrlWatcher,
     `if tmux has-session -t ${SESSION_NAME} 2>/dev/null; then`,
     `  tmux send-keys -t ${SESSION_NAME} ${shQuote(sshCmd)} Enter`,
     `  tmux attach-session -t ${SESSION_NAME}`,
