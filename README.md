@@ -1,1 +1,116 @@
-# HackdayTIU
+# CodeServer
+
+> **4-step mobile launcher: GitHub Codespace → Termux SSH Bridge → AI Agent → Live Prompt Relay.**
+
+[![Built at HackdayTIU](https://img.shields.io/badge/Built%20at-HackdayTIU-38BDF8?style=for-the-badge)](https://github.com/codespaces)
+[![Made on a Phone](https://img.shields.io/badge/Made%20on-A%20Phone-34D399?style=for-the-badge)](#the-story-literally-made-on-a-phone)
+[![Coded with Antigravity CLI](https://img.shields.io/badge/Coded%20with-Antigravity%20CLI%20(agy)-A78BFA?style=for-the-badge)](https://antigravity.google/cli)
+
+---
+
+## The Story (Literally Made on a Phone)
+
+My laptop got stolen right around **HackdayTIU**, so I built this hackathon project **entirely from a phone**.
+
+Many developers and students only have a phone, can't pay for cloud IDEs like Replit, and need a **free / mostly free cloud coding platform**. **GitHub Codespaces** gives you full Linux cloud machines — **but setting up SSH via Termux is painful**.
+
+**CodeServer** turns that entire setup into **4 clean taps**, and it was **coded using Antigravity CLI (`agy`)** right inside GitHub Codespaces on a phone.
+
+---
+
+## The 4-Step Flow
+
+1. **Step 1 — Start a GitHub Codespace**
+   - Pick or create a Codespace (via **Demo Mode** or your live **GitHub Personal Access Token** with `codespace` + `repo` scopes) and start it with one tap.
+2. **Step 2 — Connect Termux Bridge**
+   - Detects whether **Termux** (`com.termux`) and `com.termux.permission.RUN_COMMAND` are ready via our **real Kotlin native module** (`TermuxBridgeModule.kt`).
+   - If not installed or set up yet, offers one-tap install (F-Droid) and auto-bootstrap (`openssh`, `gh`, `tmux`, `nodejs-lts`, `allow-external-apps = true`).
+   - Connects SSH to the selected Codespace inside a persistent **`tmux` session (`codeserver`)**.
+3. **Step 3 — Install Your Favourite Agent**
+   - Pick **Antigravity CLI (`agy`)**, **Claude Code (`claude`)**, or **Codex CLI (`codex`)** (or install all 3).
+   - Installs directly inside your Codespace over SSH and launches its interactive shell inside the `codeserver` tmux session:
+     - **Antigravity CLI:** `curl -fsSL https://antigravity.google/cli/install.sh | bash`
+     - **Claude Code:** `curl -fsSL https://claude.ai/install.sh | bash`
+     - **Codex CLI:** `npm install -g @openai/codex`
+4. **Step 4 — Prompt Studio**
+   - A clean, centered text box where you simply **tell your agent what to build**.
+   - Sends the prompt straight through **Termux Bridge → open agent shell (`tmux send-keys`) → GitHub Codespace via SSH**!
+
+---
+
+## Real Native Android Termux Bridge
+
+Unlike generic clipboard-only wrappers, CodeServer includes a real **Expo Config Plugin** (`plugins/withTermuxPermission.js`) + **Kotlin Native Module** (`plugins/termux-native/TermuxBridgeModule.kt`):
+
+- Adds `com.termux.permission.RUN_COMMAND` and `<queries><package android:name="com.termux" /></queries>` to `AndroidManifest.xml`.
+- Copies `TermuxBridgeModule.kt` & `TermuxBridgePackage.kt` and registers `TermuxBridgePackage()` in `MainApplication.kt` automatically during `npx expo prebuild`.
+- Dispatches commands using Android **`startService()` / `startForegroundService()`** targeting `com.termux.app.RunCommandService` with `com.termux.RUN_COMMAND` (not `startActivity`!).
+- Gracefully falls back to clipboard + Open Termux drawer inside **Expo Go** or **Web preview**.
+
+---
+
+## Project Structure
+
+```
+HackdayTIU/
+├── App.tsx                                 # Clean 4-step guided flow
+├── app.json                                # Expo config + Termux native plugin
+├── plugins/
+│   ├── withTermuxPermission.js             # Injects manifest permission & native module
+│   └── termux-native/
+│       ├── TermuxBridgeModule.kt           # Real startService() bridge to Termux
+│       └── TermuxBridgePackage.kt          # ReactPackage registration
+├── termux/
+│   ├── codeserver-bridge.sh                # One-command Termux + tmux SSH helper CLI
+│   └── setup-agents.sh                     # Standalone installer for agy, claude, codex
+└── src/
+    ├── theme/tokens.ts                     # Minimal dark OLED tokens
+    ├── types/index.ts                      # Flow & bridge types
+    ├── data/catalog.ts                     # Agents, demo Codespaces, quick prompts
+    ├── services/
+    │   ├── github.ts                       # Real GitHub Codespaces REST API
+    │   ├── termux.ts                       # Native bridge + tmux SSH relay commands
+    │   └── storage.ts                      # AsyncStorage persistence
+    ├── components/
+    │   ├── StepHeader.tsx                  # Sleek 4-step progress indicator
+    │   ├── PayloadDrawer.tsx               # Minimal command inspection & Open Termux sheet
+    │   └── CodeBlock.tsx                   # Terminal snippet viewer with copy
+    └── screens/
+        ├── Step1Codespace.tsx              # Start / pick GitHub Codespace
+        ├── Step2Termux.tsx                 # Connect Termux bridge & SSH tunnel
+        ├── Step3Agent.tsx                  # Install Antigravity, Claude Code, or Codex
+        └── Step4Prompt.tsx                 # Centered live prompt box → agent shell
+```
+
+---
+
+## Run & Build
+
+### Preview in Expo Go (instant)
+```bash
+npm install
+npx expo start --tunnel ngrok
+```
+*(In Expo Go, commands auto-copy to clipboard with a quick Open Termux sheet.)*
+
+### Build Native Android APK (direct `startService` Termux bridge)
+```bash
+npx expo prebuild --platform android
+npx expo run:android
+```
+
+### Termux Companion Setup (one time)
+Install **Termux** from [F-Droid](https://f-droid.org/packages/com.termux/) (not Play Store), then run:
+```bash
+bash termux/codeserver-bridge.sh
+gh auth login --web --scopes codespace,read:org,repo
+```
+
+---
+
+## Credits
+
+- **Built at:** HackdayTIU
+- **Built on:** Literally a phone (after a stolen laptop)
+- **Coded with:** [Antigravity CLI (`agy`)](https://antigravity.google/cli) inside GitHub Codespaces
+- **Supported Agents:** [Antigravity CLI](https://antigravity.google/cli) • [Claude Code](https://docs.anthropic.com/en/docs/claude-code) • [Codex CLI](https://github.com/openai/codex)

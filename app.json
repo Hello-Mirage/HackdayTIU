@@ -1,0 +1,34 @@
+{
+  "expo": {
+    "name": "CodeServer",
+    "slug": "codeserver",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#06080F",
+    "scheme": "codeserver",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "dev.hackdaytiu.codeserver"
+    },
+    "android": {
+      "package": "dev.hackdaytiu.codeserver",
+      "backgroundColor": "#06080F",
+      "adaptiveIcon": {
+        "backgroundColor": "#06080F",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "favicon": "./assets/favicon.png",
+      "bundler": "metro"
+    },
+    "plugins": [
+      "./plugins/withTermuxPermission.js"
+    ]
+  }
+}

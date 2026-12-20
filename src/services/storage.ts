@@ -1,0 +1,63 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { AppSettings, PromptHistoryItem } from '../types';
+
+const SETTINGS_KEY = '@codeserver/wizard_settings_v2';
+const HISTORY_KEY = '@codeserver/prompt_history_v2';
+
+export const DEFAULT_SETTINGS: AppSettings = {
+  githubToken: '',
+  demoMode: true,
+  selectedCodespaceName: 'urban-space-hackday-9x7q',
+  termuxConnected: false,
+  selectedAgent: 'antigravity',
+  installedAgents: {
+    antigravity: false,
+    claude: false,
+    codex: false,
+  },
+  currentStep: 1,
+};
+
+export async function loadSettings(): Promise<AppSettings> {
+  try {
+    const raw = await AsyncStorage.getItem(SETTINGS_KEY);
+    if (!raw) return DEFAULT_SETTINGS;
+    const parsed = JSON.parse(raw) as Partial<AppSettings>;
+    return {
+      ...DEFAULT_SETTINGS,
+      ...parsed,
+      installedAgents: {
+        ...DEFAULT_SETTINGS.installedAgents,
+        ...(parsed.installedAgents || {}),
+      },
+    };
+  } catch {
+    return DEFAULT_SETTINGS;
+  }
+}
+
+export async function saveSettings(settings: AppSettings): Promise<void> {
+  try {
+    await AsyncStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+  } catch {
+    // Ignore restricted environments
+  }
+}
+
+export async function loadPromptHistory(): Promise<PromptHistoryItem[]> {
+  try {
+    const raw = await AsyncStorage.getItem(HISTORY_KEY);
+    if (!raw) return [];
+    return JSON.parse(raw) as PromptHistoryItem[];
+  } catch {
+    return [];
+  }
+}
+
+export async function savePromptHistory(items: PromptHistoryItem[]): Promise<void> {
+  try {
+    await AsyncStorage.setItem(HISTORY_KEY, JSON.stringify(items.slice(0, 30)));
+  } catch {
+    // Ignore
+  }
+}
