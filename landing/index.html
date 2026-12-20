@@ -37,10 +37,12 @@ body{
   color:var(--text);
   font:400 16px/1.55 var(--body);
   -webkit-font-smoothing:antialiased;
+  -webkit-tap-highlight-color:transparent;
   overflow-x:hidden;
 }
+.hero > *, .setup-card > *, .card, .cmd-row, .term{min-width:0}
 a{color:inherit;text-decoration:none}
-button{font:inherit;cursor:pointer;border:0;background:none;color:inherit}
+button{font:inherit;cursor:pointer;border:0;background:none;color:inherit;touch-action:manipulation}
 svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
 
 /* Subtle ambient glow */
@@ -70,7 +72,8 @@ svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke
 .wrap{
   max-width:1120px;
   margin:0 auto;
-  padding:0 22px;
+  padding-left:max(18px, env(safe-area-inset-left));
+  padding-right:max(18px, env(safe-area-inset-right));
   position:relative;
   z-index:1;
 }
@@ -371,13 +374,38 @@ h2{font:700 clamp(28px,4vw,40px)/1.08 var(--head);letter-spacing:-.025em;margin-
 .term-dots{display:flex;gap:6px}
 .term-dots i{width:9px;height:9px;border-radius:50%;background:var(--line)}
 .term-body{
-  padding:16px;
-  font:400 13px/1.65 var(--mono);
+  padding:14px;
+  font:400 12.5px/1.65 var(--mono);
   color:var(--text);
   overflow-x:auto;
+  -webkit-overflow-scrolling:touch;
+  white-space:pre;
 }
 .term-body .prompt{color:var(--accent)}
 .term-body .ok{color:var(--ok)}
+
+/* Mobile sticky download bar */
+.mobile-bar{
+  display:none;
+  position:fixed;
+  left:0;
+  right:0;
+  bottom:0;
+  z-index:30;
+  padding:10px max(16px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+  background:rgba(8,24,25,0.92);
+  backdrop-filter:blur(14px);
+  -webkit-backdrop-filter:blur(14px);
+  border-top:1px solid var(--line);
+}
+.mobile-bar .btn{width:100%;height:50px}
+
+@media(hover:hover){
+  .btn-primary:hover{background:#f7c564}
+  .btn-ghost:hover{background:var(--raise)}
+  .card:hover{background:var(--raise);border-color:rgba(243,185,77,0.45)}
+  .copy-btn:hover{background:var(--accent);color:var(--accent-ink)}
+}
 
 /* Story Banner */
 .story{
@@ -423,17 +451,49 @@ footer{
 .toast.show{opacity:1;transform:translate(-50%,0)}
 
 @media(max-width:960px){
-  .hero{grid-template-columns:1fr;padding:42px 0 48px}
+  .hero{grid-template-columns:1fr;gap:32px;padding:34px 0 40px}
+  .hero-lead{font-size:16.5px;max-width:none}
   .grid-4{grid-template-columns:repeat(2,1fr)}
   .grid-3{grid-template-columns:1fr}
-  .setup-card{grid-template-columns:1fr}
-  .story{flex-direction:column;align-items:flex-start}
+  .setup-card{grid-template-columns:1fr;padding:20px;gap:20px}
+  .story{flex-direction:column;align-items:flex-start;padding:24px}
   .nav-links{display:none}
+  section{padding:38px 0}
 }
-@media(max-width:580px){
-  .grid-4,.grid-2{grid-template-columns:1fr}
-  .hero-ctas .btn{width:100%}
+@media(max-width:600px){
+  body{padding-bottom:calc(74px + env(safe-area-inset-bottom))}
+  .nav{height:60px;gap:10px}
+  .brand{font-size:18.5px;gap:8px}
   .nav-right .btn-ghost{display:none}
+  .nav-right .btn-sm{height:36px;padding:0 12px;font-size:13px}
+  .hero{padding:24px 0 32px;gap:26px}
+  h1{font-size:clamp(34px, 10vw, 44px);margin-bottom:14px}
+  .eyebrow{font-size:12px;padding:5px 12px;margin-bottom:14px}
+  .hero-lead{font-size:15.5px;margin-bottom:20px}
+  .hero-ctas{gap:10px;margin-bottom:18px}
+  .hero-ctas .btn{width:100%;height:50px}
+  .hero-meta{gap:10px 14px;font-size:12.5px}
+  .phone{border-radius:26px;padding:15px 14px 14px;box-shadow:0 18px 46px rgba(0,0,0,0.45), 0 0 0 4px rgba(21,50,52,0.42)}
+  .p-stage{min-height:262px}
+  .p-title{font-size:21px}
+  .p-tab{font-size:11px;padding:4px 0}
+  .grid-4,.grid-2{grid-template-columns:1fr;gap:12px}
+  .card{padding:18px;border-radius:18px}
+  .sec-head{margin-bottom:20px}
+  .sec-sub{font-size:15px}
+  .copy-btn{padding:8px 13px;font-size:13px;min-height:36px}
+  .cmd-row{padding:8px 10px}
+  .story .btn{width:100%}
+  .foot{flex-direction:column;align-items:flex-start;gap:12px;padding-bottom:12px}
+  .foot-links{gap:14px}
+  .mobile-bar{display:block}
+  .toast{bottom:calc(84px + env(safe-area-inset-bottom));width:calc(100% - 32px);text-align:center}
+}
+@media(max-width:390px){
+  .brand .tag{display:none}
+  .cmd-row{flex-wrap:wrap}
+  .cmd-row code{flex-basis:100%;margin-bottom:2px}
+  .cmd-row .copy-btn{width:100%}
 }
 </style>
 </head>
@@ -656,6 +716,13 @@ footer{
     </div>
   </div>
 </footer>
+
+<div class="mobile-bar">
+  <a href="https://github.com/Hello-Mirage/HackdayTIU/releases/download/v1.0.0/CodeServer.apk" class="btn btn-primary">
+    <svg viewBox="0 0 24 24"><path d="M12 4v11m-4-4 4 4 4-4M5 20h14"/></svg>
+    Download CodeServer.apk (v1.0.0)
+  </a>
+</div>
 
 <div class="toast" id="toast" role="status"></div>
 
