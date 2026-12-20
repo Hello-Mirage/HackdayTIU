@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>CodeServer</title>
+<meta name="claude:search" content="CodeServer is a four-step mobile setup flow for running a coding agent on a phone. You pick a GitHub Codespace, connect Termux over SSH, choose an agent such as Claude Code, and send a first prompt. Deep pine-green interface with saffron accents.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=Instrument+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#0e2425; --panel:#153234; --raise:#1c4144; --line:#2a5558;
+  --text:#eaf1ea; --muted:#92b0aa; --accent:#f3b94d; --accent-ink:#2a1d00;
+  --ok:#86d9a4; --idle:#5f7f7b;
+  --head:'Bricolage Grotesque',Georgia,serif;
+  --body:'Instrument Sans',system-ui,sans-serif;
+  --mono:'JetBrains Mono',ui-monospace,monospace;
+  color-scheme:dark;
+}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%}
+body{background:#081819;color:var(--text);font:400 16px/1.45 var(--body);display:flex;justify-content:center;align-items:center;-webkit-tap-highlight-color:transparent}
+:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+.app{width:100%;max-width:430px;height:100%;max-height:860px;background:var(--bg);display:flex;flex-direction:column;position:relative;overflow:hidden}
+@media(min-width:500px){.app{border-radius:32px;height:min(860px,96%);box-shadow:0 0 0 1px var(--line)}}
+header{display:flex;align-items:center;justify-content:space-between;padding:18px 22px 0}
+.brand{font:700 20px var(--head);display:flex;align-items:center;gap:10px}
+.brand i{width:10px;height:10px;border-radius:50%;background:var(--accent)}
+.tag{font-size:12px;color:var(--accent);border:1px solid #6b5420;border-radius:6px;padding:3px 9px}
+nav{display:flex;gap:6px;padding:18px 22px 0}
+nav button{flex:1;background:none;border:0;color:var(--idle);font:500 13px var(--body);text-align:left;padding:0;cursor:pointer}
+nav button::before{content:"";display:block;height:4px;border-radius:2px;background:var(--raise);margin-bottom:8px}
+nav button.done{color:var(--muted)}nav button.done::before{background:var(--ok)}
+nav button.on{color:var(--text)}nav button.on::before{background:var(--accent)}
+main{flex:1;overflow-y:auto;padding:26px 22px 12px}
+.step{display:none}.step.on{display:block;animation:in .25s ease-out}
+@keyframes in{from{opacity:0;transform:translateX(10px)}to{opacity:1;transform:none}}
+.count{font-size:13px;color:var(--accent);margin-bottom:8px}
+h1{font:700 34px/1.08 var(--head);letter-spacing:-.02em;margin-bottom:12px}
+.lead{color:var(--muted);margin-bottom:22px}.lead b{color:var(--text);font-weight:600}
+.row{display:flex;gap:8px;margin-bottom:14px}
+.chip,.sq{background:var(--panel);border:1px solid var(--line);color:var(--text);border-radius:12px;font:500 15px var(--body);cursor:pointer;height:46px;display:flex;align-items:center;justify-content:center;gap:8px}
+.chip{flex:1;justify-content:flex-start;padding:0 14px}.sq{width:46px}
+.sq svg.spin{animation:sp .7s linear}@keyframes sp{to{transform:rotate(360deg)}}
+svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.opt{display:flex;align-items:center;gap:14px;width:100%;text-align:left;background:var(--panel);border:1.5px solid transparent;color:var(--text);border-radius:16px;padding:16px;margin-bottom:10px;cursor:pointer;font:inherit}
+.opt[aria-checked=true]{border-color:var(--accent);background:var(--raise)}
+.opt .t{flex:1;min-width:0}.opt strong{display:block;font:700 18px var(--head)}
+.opt small{color:var(--muted);font-size:14px;display:block}
+.dot{width:10px;height:10px;border-radius:50%;background:var(--idle);flex:none}.dot.ok{background:var(--ok)}
+.state{font-size:14px;color:var(--idle)}.state.ok{color:var(--ok)}
+.radio{width:22px;height:22px;border-radius:50%;border:2px solid var(--line);flex:none;display:grid;place-items:center}
+[aria-checked=true] .radio{border-color:var(--accent)}
+[aria-checked=true] .radio::after{content:"";width:10px;height:10px;border-radius:50%;background:var(--accent)}
+.ico{width:48px;height:48px;border-radius:14px;display:grid;place-items:center;flex:none;font:700 22px var(--head)}
+code{font:400 12.5px var(--mono);color:var(--muted);display:block;margin-top:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.link{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;background:none;border:0;color:var(--muted);font:500 15px var(--body);padding:12px;cursor:pointer}
+.link[aria-pressed=true]{color:var(--accent)}
+.chain{background:var(--panel);border-radius:20px;padding:18px;margin-bottom:14px}
+.nodes{display:flex;align-items:center;gap:6px}
+.node{flex:1;background:var(--bg);border-radius:14px;padding:14px 4px 12px;text-align:center;font:600 13px var(--body)}
+.node svg{display:block;margin:0 auto 6px;color:var(--muted)}
+.node.live svg{color:var(--accent)}
+.wire{width:18px;height:3px;border-radius:2px;background:var(--line);flex:none;transition:background .4s}
+.wire.live{background:var(--accent)}
+.status{display:flex;gap:12px;align-items:flex-start;margin-top:16px;padding-top:16px;border-top:1px solid var(--line)}
+.status .dot{margin-top:6px;background:var(--accent)}.status.ok .dot{background:var(--ok)}
+.status strong{display:block;font:700 17px var(--head)}.status p{color:var(--muted);font-size:14px}
+details{background:var(--panel);border-radius:16px;margin-bottom:10px}
+summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:14px;padding:16px}
+summary::-webkit-details-marker{display:none}
+summary strong{display:block;font:700 17px var(--head)}summary small{color:var(--muted);font-size:14px}
+summary .chev{margin-left:auto;transition:transform .2s;color:var(--idle)}details[open] .chev{transform:rotate(90deg)}
+.body{padding:0 16px 16px}
+.cmd{background:var(--bg);border-radius:10px;padding:12px;font:400 12.5px/1.5 var(--mono);color:var(--text);word-break:break-all;margin-bottom:10px}
+.copy{background:var(--raise);border:0;color:var(--text);border-radius:8px;padding:8px 14px;font:500 14px var(--body);cursor:pointer}
+textarea{width:100%;min-height:150px;resize:none;background:var(--panel);color:var(--text);border:1.5px solid var(--line);border-radius:16px;padding:14px;font:400 16px/1.5 var(--body);margin-bottom:12px}
+textarea:focus{outline:none;border-color:var(--accent)}
+.sug{display:flex;flex-wrap:wrap;gap:8px}
+.sug button{background:var(--panel);border:1px solid var(--line);color:var(--muted);border-radius:999px;padding:8px 14px;font:400 14px var(--body);cursor:pointer}
+footer{padding:12px 22px 22px;display:flex;gap:10px}
+.go{flex:1;height:56px;border:0;border-radius:16px;background:var(--accent);color:var(--accent-ink);font:700 17px var(--head);cursor:pointer;transition:transform .1s}
+.go:active{transform:scale(.98)}
+.back{width:56px;height:56px;border-radius:16px;border:1px solid var(--line);background:none;color:var(--text);cursor:pointer;display:none;place-items:center}
+.back.show{display:grid}
+button:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.toast{position:absolute;left:22px;right:22px;bottom:96px;background:var(--text);color:#0e2425;border-radius:12px;padding:12px 16px;font-weight:500;font-size:15px;opacity:0;transform:translateY(8px);transition:.25s;pointer-events:none}
+.toast.show{opacity:1;transform:none}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="app">
+  <header><div class="brand"><i></i>CodeServer</div><span class="tag">Demo</span></header>
+  <nav id="nav"></nav>
+  <main>
+    <section class="step on">
+      <p class="count">Step 1 of 4</p>
+      <h1>Start a GitHub Codespace</h1>
+      <p class="lead">Your free cloud machine. Pick a workspace or create a new one in seconds.</p>
+      <div class="row">
+        <button class="chip" id="gh"><svg viewBox="0 0 24 24"><path d="M9 19c-4 1.5-4-2-6-2m12 4v-3.5a3 3 0 0 0-.8-2.3c2.700-.3 5.500-1.300 5.500-6A4.600 4.600 0 0 0 19.500 4a4.300 4.300 0 0 0-.1-3.200S18.300.5 15 2.700a11.500 11.500 0 0 0-6 0C5.700.5 4.600.8 4.600.8A4.300 4.300 0 0 0 4.500 4 4.600 4.600 0 0 0 3.300 7.200c0 4.700 2.800 5.700 5.500 6A3 3 0 0 0 8 15.500V21" transform="translate(0 1)"/></svg><span id="ghl">Connect GitHub</span></button>
+        <button class="sq" id="add" aria-label="New codespace"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+        <button class="sq" id="ref" aria-label="Refresh"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.500-5.800M20 4v5h-5"/></svg></button>
+      </div>
+      <div id="spaces" role="radiogroup"></div>
+    </section>
+
+    <section class="step">
+      <p class="count">Step 2 of 4</p>
+      <h1>Connect the Termux bridge</h1>
+      <p class="lead">We pair with Termux on your phone and open a lasting SSH tunnel to <b class="sn">HackdayTIU</b>.</p>
+      <div class="chain">
+        <div class="nodes">
+          <div class="node live" id="n1"><svg viewBox="0 0 24 24"><rect x="7" y="2" width="10" height="20" rx="2.500"/><path d="M11 18h2"/></svg>CodeServer</div>
+          <div class="wire live" id="w1"></div>
+          <div class="node" id="n2"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="m7 10 3 2-3 2m5 1h4"/></svg>Termux</div>
+          <div class="wire" id="w2"></div>
+          <div class="node" id="n3"><svg viewBox="0 0 24 24"><path d="M7 18a4 4 0 0 1-.5-8 5.500 5.500 0 0 1 10.500-1A4.500 4.500 0 0 1 17 18z"/></svg><span class="sn">HackdayTIU</span></div>
+        </div>
+        <div class="status" id="st"><i class="dot"></i><div><strong id="stt">Clipboard bridge ready</strong><p id="stp">Preview mode: each command is copied for you, so Termux runs it in one paste.</p></div></div>
+      </div>
+      <details><summary><svg viewBox="0 0 24 24"><path d="M12 4v11m-4-4 4 4 4-4M5 20h14"/></svg><div><strong>Install Termux</strong><small>Use the F-Droid build, it supports external apps</small></div><svg class="chev" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></summary>
+        <div class="body"><p class="lead" style="margin:0">The Play Store version is outdated. Install Termux from F-Droid, then open it once before continuing.</p></div></details>
+      <details><summary><svg viewBox="0 0 24 24"><path d="M14.500 6.500a4 4 0 0 0-5 5L3 18l3 3 6.500-6.500a4 4 0 0 0 5-5L14 13l-3-3z"/></svg><div><strong>Install packages</strong><small>openssh, gh, tmux, nodejs</small></div><svg class="chev" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></summary>
+        <div class="body"><div class="cmd">pkg install -y openssh gh tmux nodejs &amp;&amp; echo "allow-external-apps=true" &gt;&gt; ~/.termux/termux.properties</div><button class="copy">Copy command</button></div></details>
+      <details><summary><svg viewBox="0 0 24 24"><path d="m8 9-4 3 4 3m8-6 4 3-4 3m-3-9-2 12"/></svg><div><strong>SSH bridge command</strong><small>Run it yourself if you prefer</small></div><svg class="chev" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></summary>
+        <div class="body"><div class="cmd">gh cs ssh -c <span class="sn">HackdayTIU</span> -- -o ServerAliveInterval=30</div><button class="copy">Copy command</button></div></details>
+    </section>
+
+    <section class="step">
+      <p class="count">Step 3 of 4</p>
+      <h1>Pick your coding agent</h1>
+      <p class="lead">We’ll install it inside <b class="sn">HackdayTIU</b> over Termux SSH and open its live shell.</p>
+      <div id="agents" role="radiogroup"></div>
+      <button class="link" id="all" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5zM3 13l9 5 9-5"/></svg>Install all three</button>
+    </section>
+
+    <section class="step">
+      <p class="count">Step 4 of 4</p>
+      <h1>Tell it what to build</h1>
+      <p class="lead">Your first prompt goes straight to <b id="pa">Antigravity</b> in <b class="sn">HackdayTIU</b>.</p>
+      <textarea id="pr" placeholder="Describe the task, or start from an idea below"></textarea>
+      <div class="sug" id="sug"></div>
+    </section>
+  </main>
+  <div class="toast" id="toast"></div>
+  <footer>
+    <button class="back" id="back" aria-label="Back"><svg viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></svg></button>
+    <button class="go" id="go"></button>
+  </footer>
+</div>
+<script>
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+const labels=['Space','Termux','Agent','Prompt'];
+const spaces=[{n:'HackdayTIU',r:'you/HackdayTIU · main',on:1},{n:'edge-api',r:'you/edge-api · feat/auth',on:0}];
+const agents=[
+ {k:'Antigravity',d:'Builds autonomously from the terminal. This app was coded with it, on a phone.',c:'curl -fsSL https://antigravity.dev/install.sh | sh',i:'A',bg:'#1d4a63',fg:'#8fd3f4'},
+ {k:'Claude Code',d:'Reasons across a whole repo for refactors and multi-file edits.',c:'curl -fsSL https://claude.ai/install.sh | bash',i:'C',bg:'#5a3a22',fg:'#f3b94d'},
+ {k:'Codex CLI',d:'Quick code generation with automated patch loops.',c:'npm install -g @openai/codex',i:'X',bg:'#1f4d3a',fg:'#86d9a4'}];
+const ideas=['Add login to the API','Write tests for utils','Explain this repo','Fix the failing build'];
+let step=0,sp=0,ag=0,all=false,linked=false,paired=false;
+
+function toast(t){const e=$('#toast');e.textContent=t;e.classList.add('show');clearTimeout(toast.t);toast.t=setTimeout(()=>e.classList.remove('show'),1800)}
+function drawSpaces(){
+  $('#spaces').innerHTML=spaces.map((s,i)=>`<button class="opt" role="radio" aria-checked="${i==sp}" data-i="${i}"><i class="dot ${s.on?'ok':''}"></i><div class="t"><strong>${s.n}</strong><small>${s.r}</small></div><span class="state ${s.on?'ok':''}">${s.on?'Running':'Stopped'}</span><span class="radio"></span></button>`).join('');
+  $$('.sn').forEach(e=>e.textContent=spaces[sp].n);
+}
+function drawAgents(){
+  $('#agents').innerHTML=agents.map((a,i)=>`<button class="opt" role="radio" aria-checked="${all||i==ag}" data-i="${i}"><span class="ico" style="background:${a.bg};color:${a.fg}">${a.i}</span><div class="t"><strong>${a.k}</strong><small>${a.d}</small><code>${a.c}</code></div><span class="radio"></span></button>`).join('');
+  $('#all').setAttribute('aria-pressed',all);
+  $('#pa').textContent=all?'your agents':agents[ag].k;
+}
+function render(){
+  $('#nav').innerHTML=labels.map((l,i)=>`<button class="${i<step?'done':i==step?'on':''}" data-i="${i}">${l}</button>`).join('');
+  $$('.step').forEach((s,i)=>s.classList.toggle('on',i==step));
+  $('#back').classList.toggle('show',step>0);
+  $('#go').textContent=[`Use ${spaces[sp].n}`,paired?'Continue':'Connect Termux and SSH',all?'Install all three':`Install and open ${agents[ag].k}`,'Send to agent'][step];
+  $('main').scrollTop=0;
+}
+$('#spaces').onclick=e=>{const b=e.target.closest('.opt');if(b){sp=+b.dataset.i;drawSpaces()}};
+$('#agents').onclick=e=>{const b=e.target.closest('.opt');if(b){ag=+b.dataset.i;all=false;drawAgents();render()}};
+$('#all').onclick=()=>{all=!all;drawAgents();render()};
+$('#ref').onclick=()=>{const s=$('#ref svg');s.classList.remove('spin');void s.getBoundingClientRect();s.classList.add('spin');toast('Codespaces up to date')};
+$('#add').onclick=()=>{spaces.push({n:'new-space-'+spaces.length,r:'you/new-space · main',on:0});drawSpaces();toast('Codespace created')};
+$('#gh').onclick=()=>{linked=!linked;$('#ghl').textContent=linked?'you (GitHub)':'Connect GitHub'};
+$$('.copy').forEach(b=>b.onclick=()=>{const t=b.previousElementSibling.textContent;try{navigator.clipboard.writeText(t)}catch(e){}toast('Copied. Paste it into Termux')});
+$('#nav').onclick=e=>{const b=e.target.closest('button');if(b&&+b.dataset.i<=step){step=+b.dataset.i;render()}};
+$('#back').onclick=()=>{step--;render()};
+$('#sug').innerHTML=ideas.map(t=>`<button>${t}</button>`).join('');
+$('#sug').onclick=e=>{if(e.target.tagName=='BUTTON'){$('#pr').value=e.target.textContent;$('#pr').focus()}};
+$('#go').onclick=()=>{
+  if(step==1&&!paired){
+    const g=$('#go');g.textContent='Connecting…';
+    $('#w2').classList.add('live');$('#n2').classList.add('live');
+    setTimeout(()=>{$('#w1').classList.add('live');$('#n3').classList.add('live');$('#st').classList.add('ok');$('#stt').textContent='Tunnel open';$('#stp').textContent='Termux is paired and SSH is running.';paired=true;render()},900);return}
+  if(step==3){if(!$('#pr').value.trim()){toast('Write a prompt first');return}toast('Sent. Opening the live shell');return}
+  step++;render();
+};
+drawSpaces();drawAgents();render();
+</script>
+</body>
+</html>
