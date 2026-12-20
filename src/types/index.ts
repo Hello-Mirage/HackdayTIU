@@ -80,6 +80,12 @@ export interface VoiceSettings {
   geminiTtsVoice: GeminiTtsVoice;
 }
 
+export interface AgentAuthSettings {
+  anthropicApiKey: string;
+  openaiApiKey: string;
+  signedIn: Record<AgentId, boolean>;
+}
+
 export interface AppSettings {
   githubToken: string;
   demoMode: boolean;
@@ -90,4 +96,5 @@ export interface AppSettings {
   installedAgents: Record<AgentId, boolean>;
   currentStep: FlowStep;
   voice: VoiceSettings;
+  agentAuth: AgentAuthSettings;
 }

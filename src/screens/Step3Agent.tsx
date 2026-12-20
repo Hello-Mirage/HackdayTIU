@@ -9,7 +9,9 @@ interface Step3AgentProps {
   codespace: Codespace | null;
   selectedAgent: AgentId;
   installAll: boolean;
+  signedIn: Record<AgentId, boolean>;
   onSelectAgent: (id: AgentId) => void;
+  onOpenSignIn: (id: AgentId) => void;
   onToggleInstallAll: () => void;
 }
 
@@ -17,7 +19,9 @@ export function Step3Agent({
   codespace,
   selectedAgent,
   installAll,
+  signedIn,
   onSelectAgent,
+  onOpenSignIn,
   onToggleInstallAll,
 }: Step3AgentProps) {
   const csName = codespace?.displayName || 'HackdayTIU';
@@ -51,7 +55,26 @@ export function Step3Agent({
               </View>
 
               <View style={styles.body}>
-                <Text style={styles.name}>{agent.name}</Text>
+                <View style={styles.nameRow}>
+                  <Text style={styles.name}>{agent.name}</Text>
+                  <Pressable
+                    onPress={() => onOpenSignIn(agent.id)}
+                    style={({ pressed }) => [
+                      styles.authPill,
+                      signedIn[agent.id] && styles.authPillOk,
+                      pressed && { opacity: 0.78 },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.authText,
+                        signedIn[agent.id] && styles.authTextOk,
+                      ]}
+                    >
+                      {signedIn[agent.id] ? 'Signed in' : 'Sign in'}
+                    </Text>
+                  </Pressable>
+                </View>
                 <Text style={styles.desc}>{agent.tagline}</Text>
                 <Text style={styles.code} numberOfLines={1}>
                   {agent.installCommand}
@@ -146,10 +169,37 @@ const styles = StyleSheet.create({
     flex: 1,
     minWidth: 0,
   },
+  nameRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    marginBottom: 1,
+  },
   name: {
     color: COLORS.text,
     fontFamily: FONTS.headBold,
     fontSize: 18,
+  },
+  authPill: {
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+    borderRadius: RADIUS.pill,
+    borderWidth: 1,
+    borderColor: COLORS.tagBorder,
+    backgroundColor: 'rgba(243, 185, 77, 0.08)',
+  },
+  authPillOk: {
+    borderColor: 'rgba(134, 217, 164, 0.45)',
+    backgroundColor: 'rgba(134, 217, 164, 0.12)',
+  },
+  authText: {
+    color: COLORS.accent,
+    fontFamily: FONTS.bodyMedium,
+    fontSize: 11.5,
+  },
+  authTextOk: {
+    color: COLORS.ok,
   },
   desc: {
     color: COLORS.muted,

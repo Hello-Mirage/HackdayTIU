@@ -15,6 +15,7 @@ import { StatusBar } from 'expo-status-bar';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import { AgentSignInModal } from './src/components/AgentSignInModal';
 import { BuiltInTerminalModal } from './src/components/BuiltInTerminalModal';
 import { ConnectGitHubModal, CreateRepoModal } from './src/components/GitHubSheets';
 import { PayloadDrawer } from './src/components/PayloadDrawer';
@@ -48,6 +49,7 @@ import {
   type GhEmbeddedStatus,
 } from './src/services/ghEmbedded';
 import {
+  buildAgentLoginCommand,
   buildCapturePaneCommand,
   buildInstallAllAgentsCommand,
   buildInstallAndOpenAgentCommand,
@@ -112,6 +114,7 @@ function CodeServerApp() {
   const [termModalVisible, setTermModalVisible] = useState(false);
   const [termMode, setTermMode] = useState<'web' | 'ssh'>('web');
   const [termPendingCmd, setTermPendingCmd] = useState<string | null>(null);
+  const [signInAgent, setSignInAgent] = useState<AgentId | null>(null);
 
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -485,9 +488,14 @@ function CodeServerApp() {
 
     if (step === 3) {
       const csName = selectedCodespace?.name || 'HackdayTIU';
+      const envKeys = {
+        anthropicApiKey: settings.agentAuth.anthropicApiKey,
+        openaiApiKey: settings.agentAuth.openaiApiKey,
+        geminiApiKey: settings.voice.geminiApiKey,
+      };
       const cmd = settings.installAllAgents
         ? buildInstallAllAgentsCommand(csName)
-        : buildInstallAndOpenAgentCommand(settings.selectedAgent, csName);
+        : buildInstallAndOpenAgentCommand(settings.selectedAgent, csName, envKeys);
       setShellRunning(true);
       const result = await dispatchCommandToTermux(cmd, true);
       updateSettings({
@@ -520,7 +528,12 @@ function CodeServerApp() {
     }
     const csName = selectedCodespace?.name || 'HackdayTIU';
     const agentId: AgentId = settings.selectedAgent;
-    const cmd = buildRelayPromptCommand(agentId, clean, csName);
+    const envKeys = {
+      anthropicApiKey: settings.agentAuth.anthropicApiKey,
+      openaiApiKey: settings.agentAuth.openaiApiKey,
+      geminiApiKey: settings.voice.geminiApiKey,
+    };
+    const cmd = buildRelayPromptCommand(agentId, clean, csName, envKeys);
     setShellRunning(true);
     const result = await dispatchCommandToTermux(cmd, true);
 
@@ -633,9 +646,11 @@ function CodeServerApp() {
             codespace={selectedCodespace}
             selectedAgent={settings.selectedAgent}
             installAll={settings.installAllAgents}
+            signedIn={settings.agentAuth.signedIn}
             onSelectAgent={(id) =>
               updateSettings({ ...settings, selectedAgent: id, installAllAgents: false })
             }
+            onOpenSignIn={(id) => setSignInAgent(id)}
             onToggleInstallAll={() =>
               updateSettings({ ...settings, installAllAgents: !settings.installAllAgents })
             }
@@ -731,6 +746,39 @@ function CodeServerApp() {
         demoMode={settings.demoMode}
         onClose={() => setCreateRepoVisible(false)}
         onCreateRepo={handleCreateRepo}
+      />
+
+      <AgentSignInModal
+        visible={Boolean(signInAgent)}
+        agentId={signInAgent || settings.selectedAgent}
+        auth={settings.agentAuth}
+        geminiApiKey={settings.voice.geminiApiKey}
+        onClose={() => setSignInAgent(null)}
+        onSaveAuth={(agentAuth, geminiKey) => {
+          updateSettings({
+            ...settings,
+            agentAuth,
+            voice:
+              geminiKey !== undefined
+                ? { ...settings.voice, geminiApiKey: geminiKey }
+                : settings.voice,
+          });
+          showToast('Saved sign-in settings');
+        }}
+        onStartLoginInShell={async (id) => {
+          const csName = selectedCodespace?.name || 'HackdayTIU';
+          const cmd = buildAgentLoginCommand(id, csName, {
+            anthropicApiKey: settings.agentAuth.anthropicApiKey,
+            openaiApiKey: settings.agentAuth.openaiApiKey,
+            geminiApiKey: settings.voice.geminiApiKey,
+          });
+          const result = await dispatchCommandToTermux(cmd, false);
+          if (result.dispatched) {
+            showToast(`Opening ${AGENT_MAP[id].binary} sign in`);
+          } else {
+            openDrawer(`Sign in to ${AGENT_MAP[id].name}`, result);
+          }
+        }}
       />
 
       <BuiltInTerminalModal

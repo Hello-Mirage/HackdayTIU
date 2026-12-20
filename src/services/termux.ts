@@ -137,19 +137,56 @@ export function buildConnectTermuxCommand(codespaceName: string): string {
   ].join(' && ');
 }
 
+export interface AgentEnvKeys {
+  anthropicApiKey?: string;
+  openaiApiKey?: string;
+  geminiApiKey?: string;
+}
+
+function buildEnvPrefix(agentId: AgentId, keys?: AgentEnvKeys): string {
+  if (!keys) return '';
+  if (agentId === 'claude' && keys.anthropicApiKey?.trim()) {
+    return `export ANTHROPIC_API_KEY=${shQuote(keys.anthropicApiKey.trim())}; `;
+  }
+  if (agentId === 'codex' && keys.openaiApiKey?.trim()) {
+    return `export OPENAI_API_KEY=${shQuote(keys.openaiApiKey.trim())}; `;
+  }
+  if (agentId === 'antigravity' && keys.geminiApiKey?.trim()) {
+    return `export GEMINI_API_KEY=${shQuote(keys.geminiApiKey.trim())}; `;
+  }
+  return '';
+}
+
+/**
+ * Builds the login command for launching an agent's interactive sign-in flow.
+ */
+export function buildAgentLoginCommand(
+  agentId: AgentId,
+  codespaceName: string,
+  keys?: AgentEnvKeys
+): string {
+  const agent = AGENT_MAP[agentId];
+  const cs = shQuote(codespaceName);
+  const envPrefix = buildEnvPrefix(agentId, keys);
+  const inner = `${envPrefix}${agent.launchCommand}`;
+  return `gh codespace ssh -c ${cs} -- ${shQuote(inner)}`;
+}
+
 /**
  * Installs the chosen AI CLI inside the Codespace over SSH headlessly
  * and launches its interactive shell inside the detached `codeserver` tmux session.
  */
 export function buildInstallAndOpenAgentCommand(
   agentId: AgentId,
-  codespaceName: string
+  codespaceName: string,
+  keys?: AgentEnvKeys
 ): string {
   const agent = AGENT_MAP[agentId];
   const cs = shQuote(codespaceName);
+  const envPrefix = buildEnvPrefix(agentId, keys);
   const remoteInstall = `${agent.installCommand} && echo "✅ ${agent.name} ready"`;
   const sshInstall = `gh codespace ssh -c ${cs} -- ${shQuote(remoteInstall)}`;
-  const startShell = `gh codespace ssh -c ${cs} -- ${shQuote(agent.launchCommand)}`;
+  const startShell = `gh codespace ssh -c ${cs} -- ${shQuote(`${envPrefix}${agent.launchCommand}`)}`;
   return [
     `printf "%s" ${cs} > ~/.codeserver_active_cs`,
     `echo "[install] Installing ${agent.name} in ${codespaceName}..."`,
@@ -167,13 +204,15 @@ export function buildInstallAndOpenAgentCommand(
 export function buildRelayPromptCommand(
   agentId: AgentId,
   prompt: string,
-  codespaceName: string
+  codespaceName: string,
+  keys?: AgentEnvKeys
 ): string {
   const agent = AGENT_MAP[agentId];
   const cs = shQuote(codespaceName);
+  const envPrefix = buildEnvPrefix(agentId, keys);
   const cleanPrompt = prompt.trim();
   const tmuxSend = `tmux send-keys -t ${SESSION_NAME} -l -- ${shQuote(cleanPrompt)} && tmux send-keys -t ${SESSION_NAME} Enter`;
-  const fallbackRun = `gh codespace ssh -c ${cs} -- ${shQuote(`${agent.launchCommand} ${shQuote(cleanPrompt)}`)}`;
+  const fallbackRun = `gh codespace ssh -c ${cs} -- ${shQuote(`${envPrefix}${agent.launchCommand} ${shQuote(cleanPrompt)}`)}`;
   return `if tmux has-session -t ${SESSION_NAME} 2>/dev/null; then ${tmuxSend} && sleep 2 && tmux capture-pane -pt ${SESSION_NAME} -S -40; else ${fallbackRun}; fi`;
 }
 

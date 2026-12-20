@@ -25,6 +25,15 @@ export const DEFAULT_SETTINGS: AppSettings = {
     geminiTtsModel: 'gemini-3.8-flash-tts',
     geminiTtsVoice: 'Kore',
   },
+  agentAuth: {
+    anthropicApiKey: '',
+    openaiApiKey: '',
+    signedIn: {
+      antigravity: false,
+      claude: false,
+      codex: false,
+    },
+  },
 };
 
 export async function loadSettings(): Promise<AppSettings> {
@@ -42,6 +51,14 @@ export async function loadSettings(): Promise<AppSettings> {
       voice: {
         ...DEFAULT_SETTINGS.voice,
         ...(parsed.voice || {}),
+      },
+      agentAuth: {
+        ...DEFAULT_SETTINGS.agentAuth,
+        ...(parsed.agentAuth || {}),
+        signedIn: {
+          ...DEFAULT_SETTINGS.agentAuth.signedIn,
+          ...(parsed.agentAuth?.signedIn || {}),
+        },
       },
     };
   } catch {
