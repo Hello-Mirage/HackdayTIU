@@ -2,7 +2,11 @@ import { Ionicons } from '@expo/vector-icons';
 import React, { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { TERMUX_ONE_LINER } from '../data/catalog';
-import { copyCommand, openTermuxOrInstall } from '../services/termux';
+import {
+  copyCommand,
+  openAppSettings,
+  openTermuxOrInstall,
+} from '../services/termux';
 import { COLORS, FONTS, RADIUS } from '../theme/tokens';
 import { Codespace, TermuxBridgeStatus } from '../types';
 
@@ -11,6 +15,8 @@ interface Step2TermuxProps {
   bridgeStatus: TermuxBridgeStatus;
   paired: boolean;
   connecting: boolean;
+  liveOutput: string;
+  onRequestPermission: () => void;
   onCopyToast: (msg: string) => void;
 }
 
@@ -19,6 +25,8 @@ export function Step2Termux({
   bridgeStatus,
   paired,
   connecting,
+  liveOutput,
+  onRequestPermission,
   onCopyToast,
 }: Step2TermuxProps) {
   const [openKey, setOpenKey] = useState<'install' | 'pkg' | 'ssh' | null>(null);
@@ -27,23 +35,34 @@ export function Step2Termux({
 
   const readyNative =
     bridgeStatus.nativeBridge && bridgeStatus.installed && bridgeStatus.hasPermission;
+  const needsPermission =
+    bridgeStatus.nativeBridge && bridgeStatus.installed && !bridgeStatus.hasPermission;
+  const needsTermux = bridgeStatus.nativeBridge && !bridgeStatus.installed;
   const termuxLive = paired || connecting || readyNative;
   const cloudLive = paired;
 
   const statusTitle = paired
-    ? 'Tunnel open'
+    ? 'Headless tunnel active'
     : connecting
-    ? 'Connecting…'
+    ? 'Connecting in background…'
     : readyNative
-    ? 'Termux bridge ready'
+    ? 'Headless Termux ready'
+    : needsPermission
+    ? 'Permission needed'
+    : needsTermux
+    ? 'Termux not installed'
     : 'Clipboard bridge ready';
 
   const statusDesc = paired
-    ? 'Termux is paired and SSH is running.'
+    ? 'Commands run silently in Termux and stream output right back here.'
     : connecting
-    ? `Opening persistent SSH session to ${csName}.`
+    ? `Starting detached tmux SSH tunnel to ${csName}.`
     : readyNative
-    ? 'Native RUN_COMMAND service execution enabled.'
+    ? 'Native RUN_COMMAND service runs headlessly without leaving CodeServer.'
+    : needsPermission
+    ? 'Grant "Run commands in Termux environment" so CodeServer can execute directly.'
+    : needsTermux
+    ? 'Install the F-Droid build of Termux once to power the headless Linux engine.'
     : 'Preview mode: each command is copied for you, so Termux runs it in one paste.';
 
   const toggle = (key: 'install' | 'pkg' | 'ssh') => {
@@ -60,11 +79,11 @@ export function Step2Termux({
       <Text style={styles.count}>Step 2 of 4</Text>
       <Text style={styles.h1}>Connect the Termux bridge</Text>
       <Text style={styles.lead}>
-        We pair with Termux on your phone and open a lasting SSH tunnel to{' '}
+        Runs Termux headlessly in the background with a lasting SSH tunnel to{' '}
         <Text style={styles.bold}>{csName}</Text>.
       </Text>
 
-      {/* Chain card (exact from CodeServer.html) */}
+      {/* Chain card */}
       <View style={styles.chain}>
         <View style={styles.nodes}>
           <View style={styles.node}>
@@ -108,6 +127,34 @@ export function Step2Termux({
             <Text style={styles.statusDesc}>{statusDesc}</Text>
           </View>
         </View>
+
+        {needsPermission ? (
+          <View style={styles.permRow}>
+            <Pressable
+              onPress={onRequestPermission}
+              style={({ pressed }) => [styles.permBtn, pressed && { opacity: 0.85 }]}
+            >
+              <Text style={styles.permBtnText}>Grant permission</Text>
+            </Pressable>
+            <Pressable
+              onPress={() => openAppSettings()}
+              style={({ pressed }) => [styles.settingsBtn, pressed && { opacity: 0.8 }]}
+            >
+              <Text style={styles.settingsBtnText}>App settings</Text>
+            </Pressable>
+          </View>
+        ) : null}
+
+        {liveOutput ? (
+          <View style={styles.outputBox}>
+            <Text style={styles.outputLabel}>LIVE TERMUX OUTPUT</Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+              <Text style={styles.outputText} selectable>
+                {liveOutput}
+              </Text>
+            </ScrollView>
+          </View>
+        ) : null}
       </View>
 
       {/* Accordion 1: Install Termux */}
@@ -243,6 +290,7 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.chain,
     padding: 18,
     marginBottom: 14,
+    gap: 14,
   },
   nodes: {
     flexDirection: 'row',
@@ -277,8 +325,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: 12,
     alignItems: 'flex-start',
-    marginTop: 16,
-    paddingTop: 16,
+    paddingTop: 14,
     borderTopWidth: 1,
     borderTopColor: COLORS.line,
   },
@@ -303,6 +350,56 @@ const styles = StyleSheet.create({
     fontSize: 14,
     lineHeight: 20,
     marginTop: 2,
+  },
+  permRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  permBtn: {
+    flex: 1,
+    height: 42,
+    borderRadius: RADIUS.chip,
+    backgroundColor: COLORS.accent,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  permBtnText: {
+    color: COLORS.accentInk,
+    fontFamily: FONTS.headBold,
+    fontSize: 14,
+  },
+  settingsBtn: {
+    flex: 1,
+    height: 42,
+    borderRadius: RADIUS.chip,
+    backgroundColor: COLORS.raise,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  settingsBtnText: {
+    color: COLORS.text,
+    fontFamily: FONTS.bodyMedium,
+    fontSize: 14,
+  },
+  outputBox: {
+    backgroundColor: COLORS.bg,
+    borderRadius: RADIUS.cmd,
+    borderWidth: 1,
+    borderColor: COLORS.line,
+    padding: 12,
+    gap: 6,
+  },
+  outputLabel: {
+    color: COLORS.ok,
+    fontFamily: FONTS.mono,
+    fontSize: 10,
+    letterSpacing: 0.8,
+  },
+  outputText: {
+    color: COLORS.text,
+    fontFamily: FONTS.mono,
+    fontSize: 11.5,
+    lineHeight: 17,
   },
   acc: {
     backgroundColor: COLORS.panel,

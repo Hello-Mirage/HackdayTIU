@@ -1,7 +1,16 @@
 import * as Clipboard from 'expo-clipboard';
-import { Linking, NativeModules, Platform } from 'react-native';
+import { Linking, NativeEventEmitter, NativeModules, Platform } from 'react-native';
 import { AGENT_MAP, TERMUX_FDROID_URL, TERMUX_ONE_LINER } from '../data/catalog';
 import { AgentId, TermuxBridgeStatus } from '../types';
+
+export interface TermuxCommandResultEvent {
+  execId: string;
+  stdout: string;
+  stderr: string;
+  exitCode: number;
+  err: number;
+  errmsg: string;
+}
 
 interface NativeTermuxBridge {
   getStatus: () => Promise<{
@@ -10,11 +19,23 @@ interface NativeTermuxBridge {
     nativeBridge: boolean;
   }>;
   isTermuxInstalled: () => Promise<boolean>;
+  requestPermission: () => Promise<boolean>;
+  openAppSettings: () => Promise<boolean>;
   openTermux: () => Promise<boolean>;
-  runCommand: (command: string, background: boolean) => Promise<{ ok: boolean; message: string }>;
+  runCommand: (
+    command: string,
+    background: boolean,
+    execId: string
+  ) => Promise<{ ok: boolean; execId: string; message: string }>;
+  addListener: (eventName: string) => void;
+  removeListeners: (count: number) => void;
 }
 
 const nativeBridge = (NativeModules.TermuxBridge ?? null) as NativeTermuxBridge | null;
+const emitter =
+  Platform.OS === 'android' && nativeBridge
+    ? new NativeEventEmitter(nativeBridge)
+    : null;
 
 const SESSION_NAME = 'codeserver';
 
@@ -22,19 +43,19 @@ function shQuote(value: string): string {
   return `'${value.replace(/'/g, `'\\''`)}'`;
 }
 
+function makeExecId(): string {
+  return `cs-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+}
+
 export interface TermuxDispatchResult {
   dispatched: boolean;
   copied: boolean;
+  execId: string;
   command: string;
-  mode: 'native-service' | 'clipboard-fallback';
+  mode: 'headless-service' | 'foreground-service' | 'clipboard-fallback';
   message: string;
 }
 
-/**
- * Inspects whether our Kotlin TermuxBridge native module is linked,
- * whether Termux (com.termux) is installed on the phone, and whether
- * RUN_COMMAND permission is granted.
- */
 export async function getTermuxBridgeStatus(): Promise<TermuxBridgeStatus> {
   if (Platform.OS === 'android' && nativeBridge) {
     try {
@@ -63,31 +84,62 @@ export async function getTermuxBridgeStatus(): Promise<TermuxBridgeStatus> {
   };
 }
 
+export async function requestTermuxPermission(): Promise<boolean> {
+  if (Platform.OS === 'android' && nativeBridge) {
+    try {
+      return await nativeBridge.requestPermission();
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
+export async function openAppSettings(): Promise<boolean> {
+  if (Platform.OS === 'android' && nativeBridge) {
+    try {
+      return await nativeBridge.openAppSettings();
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
 /**
- * Connects Termux to the selected GitHub Codespace over SSH inside a persistent
- * tmux session named `codeserver`, so future agent prompts can be relayed straight
- * into the already-open shell.
+ * Subscribe to stdout / stderr / exitCode results broadcast back from
+ * headless Termux executions via TermuxResultReceiver.
+ */
+export function subscribeTermuxResults(
+  listener: (event: TermuxCommandResultEvent) => void
+): () => void {
+  if (!emitter) return () => {};
+  const sub = emitter.addListener('TermuxCommandResult', (event) => {
+    listener(event as TermuxCommandResultEvent);
+  });
+  return () => sub.remove();
+}
+
+/**
+ * Headless Termux setup & persistent detached tmux SSH tunnel to the
+ * selected GitHub Codespace. Prints clear status lines back to CodeServer.
  */
 export function buildConnectTermuxCommand(codespaceName: string): string {
   const cs = shQuote(codespaceName);
   return [
-    // Ensure core tools exist if missing
-    '(command -v gh >/dev/null && command -v tmux >/dev/null) || (pkg update -y && pkg install -y openssh gh git curl jq tmux nodejs-lts)',
-    // Ensure external app bridge enabled
+    'export PATH="$HOME/.local/bin:/data/data/com.termux/files/usr/bin:$PATH"',
+    'if ! command -v gh >/dev/null 2>&1 || ! command -v tmux >/dev/null 2>&1; then echo "[setup] Installing openssh, gh, tmux, nodejs..."; pkg update -y && pkg install -y openssh gh git curl jq tmux nodejs-lts; fi',
     'mkdir -p ~/.termux && (grep -q "^allow-external-apps" ~/.termux/termux.properties 2>/dev/null || (echo "allow-external-apps = true" >> ~/.termux/termux.properties && (command -v termux-reload-settings >/dev/null && termux-reload-settings || true)))',
-    // Login only if not authenticated
-    'gh auth status >/dev/null 2>&1 || gh auth login --web --scopes codespace,read:org,repo',
-    // Remember active codespace
     `printf "%s" ${cs} > ~/.codeserver_active_cs`,
-    // Start or reuse persistent tmux session connected over SSH
-    `if tmux has-session -t ${SESSION_NAME} 2>/dev/null; then tmux send-keys -t ${SESSION_NAME} "gh codespace ssh -c ${codespaceName}" Enter && tmux attach-session -t ${SESSION_NAME}; else tmux new-session -s ${SESSION_NAME} "gh codespace ssh -c ${codespaceName}; exec bash"; fi`,
+    'if ! gh auth status >/dev/null 2>&1; then echo "[auth] GitHub CLI is not logged in yet. Tap Open Termux and run: gh auth login --web --scopes codespace,repo,read:org"; exit 2; fi',
+    `if tmux has-session -t ${SESSION_NAME} 2>/dev/null; then echo "[tmux] Session already running for $(cat ~/.codeserver_active_cs 2>/dev/null || echo 'codespace')"; else tmux new-session -d -s ${SESSION_NAME} "gh codespace ssh -c ${codespaceName}; exec bash"; echo "[tmux] Started detached SSH tunnel to ${codespaceName}"; fi`,
+    `sleep 1 && tmux capture-pane -pt ${SESSION_NAME} -S -15 2>/dev/null || true`,
   ].join(' && ');
 }
 
 /**
- * Installs the selected AI CLI (Antigravity, Claude Code, or Codex) inside the
- * connected GitHub Codespace over SSH, then opens its interactive shell inside
- * the persistent Termux tmux session.
+ * Installs the chosen AI CLI inside the Codespace over SSH headlessly
+ * and launches its interactive shell inside the detached `codeserver` tmux session.
  */
 export function buildInstallAndOpenAgentCommand(
   agentId: AgentId,
@@ -95,18 +147,22 @@ export function buildInstallAndOpenAgentCommand(
 ): string {
   const agent = AGENT_MAP[agentId];
   const cs = shQuote(codespaceName);
-  const remoteInstall = `${agent.installCommand} && echo "✅ ${agent.name} ready" && exec ${agent.launchCommand}`;
-  const sshCmd = `gh codespace ssh -c ${cs} -- ${shQuote(remoteInstall)}`;
+  const remoteInstall = `${agent.installCommand} && echo "✅ ${agent.name} ready"`;
+  const sshInstall = `gh codespace ssh -c ${cs} -- ${shQuote(remoteInstall)}`;
+  const startShell = `gh codespace ssh -c ${cs} -- ${shQuote(agent.launchCommand)}`;
   return [
     `printf "%s" ${cs} > ~/.codeserver_active_cs`,
-    `if tmux has-session -t ${SESSION_NAME} 2>/dev/null; then tmux send-keys -t ${SESSION_NAME} ${shQuote(sshCmd)} Enter && tmux attach-session -t ${SESSION_NAME}; else tmux new-session -s ${SESSION_NAME} ${shQuote(`${sshCmd}; exec bash`)}; fi`,
+    `echo "[install] Installing ${agent.name} in ${codespaceName}..."`,
+    sshInstall,
+    `if tmux has-session -t ${SESSION_NAME} 2>/dev/null; then tmux send-keys -t ${SESSION_NAME} ${shQuote(startShell)} Enter; else tmux new-session -d -s ${SESSION_NAME} ${shQuote(`${startShell}; exec bash`)}; fi`,
+    `echo "[shell] ${agent.name} launched inside tmux session '${SESSION_NAME}'"`,
+    `sleep 1 && tmux capture-pane -pt ${SESSION_NAME} -S -20 2>/dev/null || true`,
   ].join(' && ');
 }
 
 /**
- * Sends the user's prompt from CodeServer -> Termux -> open agent shell
- * (via tmux send-keys when the SSH session is already open), with a direct
- * `gh codespace ssh -c <cs> -- <agent> <prompt>` fallback if the session isn't up yet.
+ * Sends a prompt headlessly into Termux -> live open agent shell (tmux send-keys)
+ * -> GitHub Codespace over SSH, then captures the latest pane lines back to CodeServer.
  */
 export function buildRelayPromptCommand(
   agentId: AgentId,
@@ -118,7 +174,11 @@ export function buildRelayPromptCommand(
   const cleanPrompt = prompt.trim();
   const tmuxSend = `tmux send-keys -t ${SESSION_NAME} -l -- ${shQuote(cleanPrompt)} && tmux send-keys -t ${SESSION_NAME} Enter`;
   const fallbackRun = `gh codespace ssh -c ${cs} -- ${shQuote(`${agent.launchCommand} ${shQuote(cleanPrompt)}`)}`;
-  return `if tmux has-session -t ${SESSION_NAME} 2>/dev/null; then ${tmuxSend} && tmux attach-session -t ${SESSION_NAME}; else ${fallbackRun}; fi`;
+  return `if tmux has-session -t ${SESSION_NAME} 2>/dev/null; then ${tmuxSend} && sleep 2 && tmux capture-pane -pt ${SESSION_NAME} -S -40; else ${fallbackRun}; fi`;
+}
+
+export function buildCapturePaneCommand(): string {
+  return `if tmux has-session -t ${SESSION_NAME} 2>/dev/null; then tmux capture-pane -pt ${SESSION_NAME} -S -50; else echo "[tmux] No active session yet."; fi`;
 }
 
 export function buildInstallAllAgentsCommand(codespaceName: string): string {
@@ -162,14 +222,14 @@ export async function openTermuxOrInstall(): Promise<boolean> {
 }
 
 /**
- * Always copies the payload to clipboard, then invokes the real Kotlin
- * `TermuxBridge.runCommand()` service launcher when running inside the
- * native Android APK with Termux permission granted.
+ * Defaults to HEADLESS execution (background = true) so Termux runs silently
+ * and posts stdout/stderr/exitCode back to CodeServer via PendingIntent.
  */
 export async function dispatchCommandToTermux(
   command: string,
-  background = false
+  background = true
 ): Promise<TermuxDispatchResult> {
+  const execId = makeExecId();
   let copied = false;
   try {
     await Clipboard.setStringAsync(command);
@@ -180,18 +240,22 @@ export async function dispatchCommandToTermux(
 
   if (Platform.OS === 'android' && nativeBridge) {
     try {
-      const res = await nativeBridge.runCommand(command, background);
+      const res = await nativeBridge.runCommand(command, background, execId);
       return {
         dispatched: res.ok,
         copied,
+        execId: res.execId || execId,
         command,
-        mode: 'native-service',
-        message: 'Sent straight to Termux RunCommandService.',
+        mode: background ? 'headless-service' : 'foreground-service',
+        message: background
+          ? 'Running headlessly inside Termux — output streams right back here.'
+          : 'Opened inside Termux.',
       };
     } catch (err) {
       return {
         dispatched: false,
         copied,
+        execId,
         command,
         mode: 'clipboard-fallback',
         message:
@@ -205,11 +269,12 @@ export async function dispatchCommandToTermux(
   return {
     dispatched: false,
     copied,
+    execId,
     command,
     mode: 'clipboard-fallback',
     message:
       Platform.OS === 'android'
-        ? 'Command copied! Open Termux to paste & run (native auto-send works in the APK build).'
+        ? 'Command copied! Native headless execution runs in the installed APK build.'
         : 'Command copied to clipboard for Termux.',
   };
 }

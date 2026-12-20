@@ -1,19 +1,32 @@
 package dev.hackdaytiu.codeserver.termux
 
+import android.app.PendingIntent
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
+import android.provider.Settings
 import androidx.core.content.ContextCompat
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
+import com.facebook.react.bridge.WritableMap
+import com.facebook.react.modules.core.DeviceEventManagerModule
+import com.facebook.react.modules.core.PermissionAwareActivity
+import com.facebook.react.modules.core.PermissionListener
+import java.lang.ref.WeakReference
+import java.util.concurrent.atomic.AtomicInteger
 
 class TermuxBridgeModule(
     private val reactContext: ReactApplicationContext
 ) : ReactContextBaseJavaModule(reactContext) {
+
+    init {
+        activeContextRef = WeakReference(reactContext)
+    }
 
     override fun getName(): String = "TermuxBridge"
 
@@ -24,6 +37,18 @@ class TermuxBridgeModule(
         const val PERMISSION_RUN_COMMAND = "com.termux.permission.RUN_COMMAND"
         const val TERMUX_BASH = "/data/data/com.termux/files/usr/bin/bash"
         const val TERMUX_HOME = "/data/data/com.termux/files/home"
+        const val EVENT_RESULT = "TermuxCommandResult"
+        const val PERMISSION_REQUEST_CODE = 4207
+
+        private val requestCounter = AtomicInteger(1000)
+        private var activeContextRef: WeakReference<ReactApplicationContext>? = null
+
+        fun emitResult(payload: WritableMap) {
+            val ctx = activeContextRef?.get() ?: return
+            if (!ctx.hasActiveReactInstance()) return
+            ctx.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
+                .emit(EVENT_RESULT, payload)
+        }
     }
 
     private fun checkInstalled(): Boolean {
@@ -43,6 +68,16 @@ class TermuxBridgeModule(
     }
 
     @ReactMethod
+    fun addListener(eventName: String) {
+        // Required by NativeEventEmitter
+    }
+
+    @ReactMethod
+    fun removeListeners(count: Int) {
+        // Required by NativeEventEmitter
+    }
+
+    @ReactMethod
     fun getStatus(promise: Promise) {
         val result = Arguments.createMap()
         result.putBoolean("installed", checkInstalled())
@@ -54,6 +89,56 @@ class TermuxBridgeModule(
     @ReactMethod
     fun isTermuxInstalled(promise: Promise) {
         promise.resolve(checkInstalled())
+    }
+
+    @ReactMethod
+    fun requestPermission(promise: Promise) {
+        if (!checkInstalled()) {
+            promise.resolve(false)
+            return
+        }
+        if (checkPermission()) {
+            promise.resolve(true)
+            return
+        }
+
+        val activity = reactContext.currentActivity
+        if (activity !is PermissionAwareActivity) {
+            promise.resolve(false)
+            return
+        }
+
+        try {
+            activity.requestPermissions(
+                arrayOf(PERMISSION_RUN_COMMAND),
+                PERMISSION_REQUEST_CODE,
+                PermissionListener { requestCode, _, grantResults ->
+                    if (requestCode == PERMISSION_REQUEST_CODE) {
+                        val granted = grantResults.isNotEmpty() &&
+                            grantResults[0] == PackageManager.PERMISSION_GRANTED
+                        promise.resolve(granted)
+                        return@PermissionListener true
+                    }
+                    false
+                }
+            )
+        } catch (e: Exception) {
+            promise.reject("PERMISSION_REQUEST_ERROR", e.message, e)
+        }
+    }
+
+    @ReactMethod
+    fun openAppSettings(promise: Promise) {
+        try {
+            val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                data = Uri.fromParts("package", reactContext.packageName, null)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            reactContext.startActivity(intent)
+            promise.resolve(true)
+        } catch (e: Exception) {
+            promise.reject("SETTINGS_ERROR", e.message, e)
+        }
     }
 
     @ReactMethod
@@ -73,35 +158,55 @@ class TermuxBridgeModule(
     }
 
     /**
-     * Dispatches a shell command directly to Termux's RunCommandService via startService().
-     * Requires:
-     * 1. Termux installed from F-Droid / GitHub Releases
-     * 2. allow-external-apps = true in ~/.termux/termux.properties
-     * 3. com.termux.permission.RUN_COMMAND granted in Android app settings
+     * Dispatches a shell command directly to Termux's RunCommandService.
+     * When background = true (default headless mode), Termux executes without
+     * leaving CodeServer and posts stdout/stderr/exitCode back via PendingIntent
+     * to TermuxResultReceiver -> JS event "TermuxCommandResult".
      */
     @ReactMethod
-    fun runCommand(command: String, background: Boolean, promise: Promise) {
+    fun runCommand(command: String, background: Boolean, execId: String, promise: Promise) {
         if (!checkInstalled()) {
-            promise.reject("TERMUX_NOT_INSTALLED", "Termux (com.termux) is not installed on this device.")
+            promise.reject(
+                "TERMUX_NOT_INSTALLED",
+                "Termux (com.termux) is not installed. Install the F-Droid build first."
+            )
             return
         }
         if (!checkPermission()) {
             promise.reject(
                 "TERMUX_PERMISSION_DENIED",
-                "Grant 'Run commands in Termux environment' permission to CodeServer in Android Settings."
+                "Grant 'Run commands in Termux environment' permission to CodeServer."
             )
             return
         }
 
         try {
+            val reqCode = requestCounter.incrementAndGet()
+            val resultIntent = Intent(reactContext, TermuxResultReceiver::class.java).apply {
+                action = TermuxResultReceiver.ACTION_RESULT
+                putExtra(TermuxResultReceiver.EXTRA_EXEC_ID, execId)
+            }
+
+            val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
+            } else {
+                PendingIntent.FLAG_UPDATE_CURRENT
+            }
+            val pendingIntent = PendingIntent.getBroadcast(
+                reactContext,
+                reqCode,
+                resultIntent,
+                flags
+            )
+
             val intent = Intent(ACTION_RUN_COMMAND).apply {
                 component = ComponentName(TERMUX_PACKAGE, TERMUX_SERVICE)
                 putExtra("com.termux.RUN_COMMAND_PATH", TERMUX_BASH)
                 putExtra("com.termux.RUN_COMMAND_ARGUMENTS", arrayOf("-lc", command))
                 putExtra("com.termux.RUN_COMMAND_WORKDIR", TERMUX_HOME)
                 putExtra("com.termux.RUN_COMMAND_BACKGROUND", background)
-                // 0 = create new session & switch to it; 1 = stay in background
                 putExtra("com.termux.RUN_COMMAND_SESSION_ACTION", if (background) "1" else "0")
+                putExtra("com.termux.RUN_COMMAND_PENDING_INTENT", pendingIntent)
             }
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && background) {
@@ -112,7 +217,8 @@ class TermuxBridgeModule(
 
             val map = Arguments.createMap()
             map.putBoolean("ok", true)
-            map.putString("message", "Dispatched to Termux RunCommandService")
+            map.putString("execId", execId)
+            map.putString("message", if (background) "Running headlessly in Termux" else "Opened in Termux")
             promise.resolve(map)
         } catch (e: Exception) {
             promise.reject("TERMUX_DISPATCH_ERROR", e.message ?: "Failed to start Termux service", e)

@@ -33,9 +33,13 @@ interface Step4PromptProps {
   prompt: string;
   history: PromptHistoryItem[];
   voice: VoiceSettings;
+  liveOutput: string;
+  running: boolean;
   onChangePrompt: (text: string) => void;
   onInspectHistory: (item: PromptHistoryItem) => void;
   onOpenVoiceSettings: () => void;
+  onRefreshOutput: () => void;
+  onOpenTermux: () => void;
   onToast: (msg: string) => void;
 }
 
@@ -46,9 +50,13 @@ export function Step4Prompt({
   prompt,
   history,
   voice,
+  liveOutput,
+  running,
   onChangePrompt,
   onInspectHistory,
   onOpenVoiceSettings,
+  onRefreshOutput,
+  onOpenTermux,
   onToast,
 }: Step4PromptProps) {
   const [focused, setFocused] = useState(false);
@@ -240,6 +248,32 @@ export function Step4Prompt({
           ))}
         </View>
 
+        {liveOutput || running ? (
+          <View style={styles.liveCard}>
+            <View style={styles.liveHead}>
+              <View style={styles.liveTitleRow}>
+                <View style={[styles.liveDot, running && { backgroundColor: COLORS.accent }]} />
+                <Text style={styles.liveTitle}>
+                  {running ? 'Running in Termux…' : 'Live shell output'}
+                </Text>
+              </View>
+              <View style={styles.liveActions}>
+                <Pressable onPress={onRefreshOutput} style={styles.liveMiniBtn}>
+                  <Ionicons name="refresh" size={14} color={COLORS.muted} />
+                </Pressable>
+                <Pressable onPress={onOpenTermux} style={styles.liveMiniBtn}>
+                  <Ionicons name="open-outline" size={14} color={COLORS.muted} />
+                </Pressable>
+              </View>
+            </View>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+              <Text style={styles.liveText} selectable>
+                {liveOutput || 'Waiting for stdout from Termux…'}
+              </Text>
+            </ScrollView>
+          </View>
+        ) : null}
+
         {history.length > 0 ? (
           <View style={styles.historyWrap}>
             {history.slice(0, 3).map((item) => (
@@ -372,6 +406,54 @@ const styles = StyleSheet.create({
     color: COLORS.muted,
     fontFamily: FONTS.body,
     fontSize: 14,
+  },
+  liveCard: {
+    marginTop: 18,
+    backgroundColor: COLORS.bg,
+    borderWidth: 1,
+    borderColor: COLORS.line,
+    borderRadius: RADIUS.card,
+    padding: 13,
+    gap: 8,
+  },
+  liveHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  liveTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+  },
+  liveDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 99,
+    backgroundColor: COLORS.ok,
+  },
+  liveTitle: {
+    color: COLORS.muted,
+    fontFamily: FONTS.mono,
+    fontSize: 11.5,
+  },
+  liveActions: {
+    flexDirection: 'row',
+    gap: 6,
+  },
+  liveMiniBtn: {
+    width: 28,
+    height: 28,
+    borderRadius: 8,
+    backgroundColor: COLORS.panel,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  liveText: {
+    color: COLORS.text,
+    fontFamily: FONTS.mono,
+    fontSize: 11.5,
+    lineHeight: 17,
   },
   historyWrap: {
     marginTop: 22,

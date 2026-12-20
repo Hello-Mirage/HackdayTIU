@@ -41,12 +41,16 @@ import {
   saveSettings,
 } from './src/services/storage';
 import {
+  buildCapturePaneCommand,
   buildConnectTermuxCommand,
   buildInstallAllAgentsCommand,
   buildInstallAndOpenAgentCommand,
   buildRelayPromptCommand,
   dispatchCommandToTermux,
   getTermuxBridgeStatus,
+  openTermuxOrInstall,
+  requestTermuxPermission,
+  subscribeTermuxResults,
   TermuxDispatchResult,
 } from './src/services/termux';
 import { COLORS, FONTS, RADIUS } from './src/theme/tokens';
@@ -86,6 +90,8 @@ function CodeServerApp() {
   const [launchingRepoId, setLaunchingRepoId] = useState<string | null>(null);
   const [connecting, setConnecting] = useState(false);
   const [paired, setPaired] = useState(false);
+  const [liveOutput, setLiveOutput] = useState('');
+  const [shellRunning, setShellRunning] = useState(false);
   const [prompt, setPrompt] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [githubUser, setGithubUser] = useState<string | null>(null);
@@ -164,6 +170,43 @@ function CodeServerApp() {
       if (toastTimer.current) clearTimeout(toastTimer.current);
     };
   }, []);
+
+  // Listen for stdout / stderr / exitCode broadcast back from headless Termux
+  useEffect(() => {
+    const unsubscribe = subscribeTermuxResults((evt) => {
+      setShellRunning(false);
+      const chunks: string[] = [];
+      if (evt.stdout.trim()) chunks.push(evt.stdout.trim());
+      if (evt.stderr.trim()) chunks.push(`[stderr]\n${evt.stderr.trim()}`);
+      if (evt.errmsg.trim()) chunks.push(`[error] ${evt.errmsg.trim()}`);
+      if (chunks.length === 0) {
+        chunks.push(`(exit ${evt.exitCode})`);
+      }
+      setLiveOutput(chunks.join('\n\n'));
+      if (evt.exitCode === 0) {
+        showToast('Done in Termux');
+      } else if (evt.err !== 0 || evt.exitCode > 0) {
+        showToast(`Termux exited (${evt.exitCode})`);
+      }
+    });
+    return unsubscribe;
+  }, [showToast]);
+
+  const handleRequestTermuxPermission = async () => {
+    const granted = await requestTermuxPermission();
+    const updated = await getTermuxBridgeStatus();
+    setBridgeStatus(updated);
+    showToast(granted ? 'Termux permission granted' : 'Enable permission in App settings');
+  };
+
+  const handleRefreshShellOutput = async () => {
+    setShellRunning(true);
+    const result = await dispatchCommandToTermux(buildCapturePaneCommand(), true);
+    if (!result.dispatched) {
+      setShellRunning(false);
+      showToast('Copied refresh command');
+    }
+  };
 
   const selectedCodespace = useMemo(
     () =>
@@ -381,18 +424,18 @@ function CodeServerApp() {
     if (step === 2) {
       if (!paired) {
         setConnecting(true);
+        setShellRunning(true);
         const cmd = buildConnectTermuxCommand(selectedCodespace?.name || 'HackdayTIU');
-        const result = await dispatchCommandToTermux(cmd, false);
-        setTimeout(() => {
-          setConnecting(false);
-          setPaired(true);
-          updateSettings({ ...settings, termuxConnected: true });
-          if (result.dispatched) {
-            showToast('Tunnel open');
-          } else {
-            openDrawer('Connect Termux & SSH', result);
-          }
-        }, 700);
+        const result = await dispatchCommandToTermux(cmd, true);
+        setConnecting(false);
+        setPaired(true);
+        updateSettings({ ...settings, termuxConnected: true });
+        if (result.dispatched) {
+          showToast('Running headlessly in Termux');
+        } else {
+          setShellRunning(false);
+          openDrawer('Connect Termux & SSH', result);
+        }
         return;
       }
       goToStep(3);
@@ -404,7 +447,8 @@ function CodeServerApp() {
       const cmd = settings.installAllAgents
         ? buildInstallAllAgentsCommand(csName)
         : buildInstallAndOpenAgentCommand(settings.selectedAgent, csName);
-      const result = await dispatchCommandToTermux(cmd, false);
+      setShellRunning(true);
+      const result = await dispatchCommandToTermux(cmd, true);
       updateSettings({
         ...settings,
         currentStep: 4,
@@ -415,6 +459,7 @@ function CodeServerApp() {
       setMaxReachedStep(4);
       animateStep();
       if (!result.dispatched) {
+        setShellRunning(false);
         openDrawer(
           settings.installAllAgents
             ? 'Install all three agents'
@@ -422,7 +467,7 @@ function CodeServerApp() {
           result
         );
       } else {
-        showToast('Installing in Termux');
+        showToast('Installing headlessly in Termux');
       }
       return;
     }
@@ -435,7 +480,8 @@ function CodeServerApp() {
     const csName = selectedCodespace?.name || 'HackdayTIU';
     const agentId: AgentId = settings.selectedAgent;
     const cmd = buildRelayPromptCommand(agentId, clean, csName);
-    const result = await dispatchCommandToTermux(cmd, false);
+    setShellRunning(true);
+    const result = await dispatchCommandToTermux(cmd, true);
 
     const entry: PromptHistoryItem = {
       id: `${Date.now()}`,
@@ -454,8 +500,9 @@ function CodeServerApp() {
     setPrompt('');
 
     if (result.dispatched) {
-      showToast('Sent. Opening the live shell');
+      showToast('Sent headlessly to agent shell');
     } else {
+      setShellRunning(false);
       showToast('Copied. Paste it into Termux');
       openDrawer(`Send to ${AGENT_MAP[agentId].name}`, result);
     }
@@ -528,6 +575,8 @@ function CodeServerApp() {
             bridgeStatus={bridgeStatus}
             paired={paired}
             connecting={connecting}
+            liveOutput={liveOutput}
+            onRequestPermission={handleRequestTermuxPermission}
             onCopyToast={showToast}
           />
         ) : null}
@@ -554,15 +603,20 @@ function CodeServerApp() {
             prompt={prompt}
             history={history}
             voice={settings.voice}
+            liveOutput={liveOutput}
+            running={shellRunning}
             onChangePrompt={setPrompt}
             onOpenVoiceSettings={() => setVoiceModalVisible(true)}
+            onRefreshOutput={handleRefreshShellOutput}
+            onOpenTermux={() => openTermuxOrInstall()}
             onToast={showToast}
             onInspectHistory={(item) =>
               openDrawer(`${AGENT_MAP[item.agentId].name} prompt`, {
                 dispatched: item.dispatched,
                 copied: true,
+                execId: item.id,
                 command: item.command,
-                mode: item.dispatched ? 'native-service' : 'clipboard-fallback',
+                mode: item.dispatched ? 'headless-service' : 'clipboard-fallback',
                 message: item.prompt,
               })
             }

@@ -47,9 +47,10 @@ Many developers and students only have a phone, can't pay for cloud IDEs like Re
 
 Unlike generic clipboard-only wrappers, CodeServer includes a real **Expo Config Plugin** (`plugins/withTermuxPermission.js`) + **Kotlin Native Module** (`plugins/termux-native/TermuxBridgeModule.kt`):
 
-- Adds `com.termux.permission.RUN_COMMAND` and `<queries><package android:name="com.termux" /></queries>` to `AndroidManifest.xml`.
-- Copies `TermuxBridgeModule.kt` & `TermuxBridgePackage.kt` and registers `TermuxBridgePackage()` in `MainApplication.kt` automatically during `npx expo prebuild`.
-- Dispatches commands using Android **`startService()` / `startForegroundService()`** targeting `com.termux.app.RunCommandService` with `com.termux.RUN_COMMAND` (not `startActivity`!).
+- Adds `com.termux.permission.RUN_COMMAND`, `<queries><package android:name="com.termux" /></queries>`, and registers **`TermuxResultReceiver`** in `AndroidManifest.xml`.
+- Copies `TermuxBridgeModule.kt`, `TermuxBridgePackage.kt`, and `TermuxResultReceiver.kt` and registers `TermuxBridgePackage()` in `MainApplication.kt` automatically during `npx expo prebuild`.
+- Dispatches commands **headlessly in the background** (`RUN_COMMAND_BACKGROUND=true`) using Android **`startForegroundService()`** targeting `com.termux.app.RunCommandService`, and streams real `stdout`, `stderr`, and `exitCode` back into CodeServer via a mutable `PendingIntent`!
+- Includes a one-tap **runtime permission request** (`requestPermission()`) + **App settings** shortcut.
 - Gracefully falls back to clipboard + Open Termux drawer inside **Expo Go** or **Web preview**.
 
 ---

@@ -10,12 +10,15 @@ const RUN_COMMAND_PERM = 'com.termux.permission.RUN_COMMAND';
 const TERMUX_PACKAGE = 'com.termux';
 const NATIVE_PACKAGE_PATH = 'dev/hackdaytiu/codeserver/termux';
 const PACKAGE_IMPORT = 'import dev.hackdaytiu.codeserver.termux.TermuxBridgePackage';
+const RECEIVER_NAME = 'dev.hackdaytiu.codeserver.termux.TermuxResultReceiver';
+const RECEIVER_ACTION = 'dev.hackdaytiu.codeserver.TERMUX_RESULT';
 
 /**
  * Expo Config Plugin for CodeServer:
  * 1. Injects com.termux.permission.RUN_COMMAND & <queries> for com.termux
- * 2. Copies real Kotlin TermuxBridgeModule (uses startService on RunCommandService)
- * 3. Registers TermuxBridgePackage in MainApplication.kt
+ * 2. Registers TermuxResultReceiver so headless Termux sends stdout/stderr back
+ * 3. Copies Kotlin TermuxBridgeModule, TermuxBridgePackage, TermuxResultReceiver
+ * 4. Registers TermuxBridgePackage in MainApplication.kt
  */
 module.exports = function withTermuxPermission(config) {
   config = withAndroidManifest(config, (cfg) => {
@@ -45,6 +48,29 @@ module.exports = function withTermuxPermission(config) {
       });
     }
 
+    const app = manifest.application && manifest.application[0];
+    if (app) {
+      if (!app.receiver) {
+        app.receiver = [];
+      }
+      const hasReceiver = app.receiver.some(
+        (r) => r.$ && r.$['android:name'] === RECEIVER_NAME
+      );
+      if (!hasReceiver) {
+        app.receiver.push({
+          $: {
+            'android:name': RECEIVER_NAME,
+            'android:exported': 'true',
+          },
+          'intent-filter': [
+            {
+              action: [{ $: { 'android:name': RECEIVER_ACTION } }],
+            },
+          ],
+        });
+      }
+    }
+
     return cfg;
   });
 
@@ -61,7 +87,11 @@ module.exports = function withTermuxPermission(config) {
         NATIVE_PACKAGE_PATH
       );
       fs.mkdirSync(destDir, { recursive: true });
-      for (const file of ['TermuxBridgeModule.kt', 'TermuxBridgePackage.kt']) {
+      for (const file of [
+        'TermuxBridgeModule.kt',
+        'TermuxBridgePackage.kt',
+        'TermuxResultReceiver.kt',
+      ]) {
         fs.copyFileSync(path.join(srcDir, file), path.join(destDir, file));
       }
       return cfg;
