@@ -395,8 +395,8 @@ export function buildInstallAndOpenAgentCommand(
 }
 
 /**
- * Sends a prompt straight into the open agent shell inside Termux tmux session
- * (attaching so you can watch the agent work & approve steps), or opens SSH directly.
+ * Ensures Termux connects over SSH to the selected Codespace in the `codeserver`
+ * tmux session, starts the chosen AI agent (e.g. `agy`), and then sends the prompt.
  */
 export function buildRelayPromptCommand(
   agentId: AgentId,
@@ -410,30 +410,34 @@ export function buildRelayPromptCommand(
   const cleanPrompt = prompt.trim();
   const envPair = agentEnvPair(agentId, keys);
   const envLine = envPair ? `export ${envPair.name}=${shQuote(envPair.value)}` : '';
-  const fallbackRemote = utf8ToBase64(
+  const remoteScript = utf8ToBase64(
     [
       'export PATH="$HOME/.local/bin:$HOME/.npm-global/bin:$PATH"',
       '[ -f ~/.codeserver_env ] && source ~/.codeserver_env',
       envLine,
+      `if ! command -v ${agent.binary} >/dev/null 2>&1; then`,
+      `  echo "[CodeServer] ${agent.binary} not installed yet — installing ${agent.name}..."`,
+      `  ${agent.installCommand}`,
+      'fi',
+      `echo "[CodeServer] Starting ${agent.name} (${agent.binary}) with your prompt..."`,
       `${agent.launchCommand} ${shQuote(cleanPrompt)}`,
       'exec bash',
     ]
       .filter(Boolean)
       .join('\n') + '\n'
   );
-  const fallbackSsh = `gh codespace ssh -c ${cs} -- -t "printf '%s' '${fallbackRemote}' | base64 -d > ~/.codeserver_prompt.sh && bash ~/.codeserver_prompt.sh"`;
+  const sshCmd = `gh codespace ssh -c ${cs} -- -t "printf '%s' '${remoteScript}' | base64 -d > ~/.codeserver_prompt.sh && bash ~/.codeserver_prompt.sh"`;
 
   const script = [
     'export PATH="$HOME/.local/bin:/data/data/com.termux/files/usr/bin:$PATH"',
     ...(keys?.ghToken?.trim() ? [`export GH_TOKEN=${shQuote(keys.ghToken.trim())}`] : []),
+    codespaceCheckBlock(codespaceName, isDemo),
+    `echo "[CodeServer] Connecting SSH to ${codespaceName} and starting ${agent.name} (${agent.binary})..."`,
     `if tmux has-session -t ${SESSION_NAME} 2>/dev/null; then`,
-    `  tmux send-keys -t ${SESSION_NAME} -l -- ${shQuote(cleanPrompt)}`,
-    `  tmux send-keys -t ${SESSION_NAME} Enter`,
+    `  tmux send-keys -t ${SESSION_NAME} ${shQuote(sshCmd)} Enter`,
     `  tmux attach-session -t ${SESSION_NAME}`,
     'else',
-    codespaceCheckBlock(codespaceName, isDemo),
-    `  echo "[CodeServer] Starting new ${agent.name} session with your prompt..."`,
-    `  tmux new-session -s ${SESSION_NAME} ${shQuote(`${fallbackSsh}; exec bash`)}`,
+    `  tmux new-session -s ${SESSION_NAME} ${shQuote(`${sshCmd}; exec bash`)}`,
     'fi',
     'exec bash',
   ].join('\n');
