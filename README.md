@@ -113,6 +113,17 @@ gh auth login --web --scopes codespace,read:org,repo
 
 ---
 
+### Deploy Landing Page (Cloudflare Workers)
+The standalone single-file landing page lives at `landing/index.html` with a ready-to-use `wrangler.jsonc`:
+1. In the **Cloudflare Dashboard → Workers & Pages → Create → Import a repository**, select `Hello-Mirage/HackdayTIU`.
+2. Leave build command blank — `wrangler.jsonc` serves `./landing` directly as static assets!
+3. Or deploy from the CLI:
+   ```bash
+   npx wrangler deploy
+   ```
+
+---
+
 ## Credits
 
 - **Built at:** HackdayTIU

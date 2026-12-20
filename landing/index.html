@@ -1,0 +1,755 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>CodeServer — Cloud Coding From Your Phone</title>
+<meta name="description" content="One-tap GitHub Codespaces SSH over Termux with Antigravity CLI, Claude Code, Codex CLI, downloadable Whisper Small, and Gemini 3.8 TTS. Built on a phone at HackdayTIU.">
+<meta property="og:title" content="CodeServer — Cloud Coding From Your Phone">
+<meta property="og:description" content="Turn GitHub Codespaces + Termux into a 4-tap agentic coding studio on Android. Made on a phone with Antigravity CLI.">
+<meta name="theme-color" content="#0e2425">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=Instrument+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{
+  --outer:#081819;
+  --bg:#0e2425;
+  --panel:#153234;
+  --raise:#1c4144;
+  --line:#2a5558;
+  --text:#eaf1ea;
+  --muted:#92b0aa;
+  --idle:#5f7f7b;
+  --accent:#f3b94d;
+  --accent-ink:#2a1d00;
+  --tag-border:#6b5420;
+  --ok:#86d9a4;
+  --head:'Bricolage Grotesque',Georgia,serif;
+  --body:'Instrument Sans',system-ui,-apple-system,sans-serif;
+  --mono:'JetBrains Mono',ui-monospace,monospace;
+  color-scheme:dark;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html{scroll-behavior:smooth}
+body{
+  background:var(--outer);
+  color:var(--text);
+  font:400 16px/1.55 var(--body);
+  -webkit-font-smoothing:antialiased;
+  overflow-x:hidden;
+}
+a{color:inherit;text-decoration:none}
+button{font:inherit;cursor:pointer;border:0;background:none;color:inherit}
+svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+
+/* Subtle ambient glow */
+.glow{
+  position:fixed;
+  top:-180px;
+  right:-120px;
+  width:520px;
+  height:520px;
+  border-radius:50%;
+  background:radial-gradient(circle, rgba(243,185,77,0.12) 0%, rgba(21,50,52,0) 68%);
+  pointer-events:none;
+  z-index:0;
+}
+.glow-2{
+  position:fixed;
+  bottom:-200px;
+  left:-140px;
+  width:540px;
+  height:540px;
+  border-radius:50%;
+  background:radial-gradient(circle, rgba(134,217,164,0.08) 0%, rgba(14,36,37,0) 68%);
+  pointer-events:none;
+  z-index:0;
+}
+
+.wrap{
+  max-width:1120px;
+  margin:0 auto;
+  padding:0 22px;
+  position:relative;
+  z-index:1;
+}
+
+/* Header */
+header{
+  position:sticky;
+  top:0;
+  z-index:20;
+  backdrop-filter:blur(14px);
+  -webkit-backdrop-filter:blur(14px);
+  background:rgba(8,24,25,0.78);
+  border-bottom:1px solid rgba(42,85,88,0.45);
+}
+.nav{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:16px;
+  height:70px;
+}
+.brand{
+  display:flex;
+  align-items:center;
+  gap:10px;
+  font:700 21px var(--head);
+  letter-spacing:-.02em;
+}
+.brand i{
+  width:10px;
+  height:10px;
+  border-radius:50%;
+  background:var(--accent);
+  box-shadow:0 0 14px rgba(243,185,77,0.7);
+}
+.tag{
+  font-size:12px;
+  font-weight:500;
+  color:var(--accent);
+  border:1px solid var(--tag-border);
+  border-radius:6px;
+  padding:3px 9px;
+}
+.nav-links{
+  display:flex;
+  align-items:center;
+  gap:22px;
+  color:var(--muted);
+  font-size:14.5px;
+  font-weight:500;
+}
+.nav-links a:hover{color:var(--text)}
+.nav-right{display:flex;align-items:center;gap:10px}
+.btn{
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  gap:9px;
+  height:48px;
+  padding:0 20px;
+  border-radius:14px;
+  font:700 15.5px var(--head);
+  transition:transform .14s ease, background .14s ease, border-color .14s ease;
+  white-space:nowrap;
+}
+.btn:active{transform:scale(.975)}
+.btn-primary{
+  background:var(--accent);
+  color:var(--accent-ink);
+}
+.btn-primary:hover{background:#f7c564}
+.btn-ghost{
+  background:var(--panel);
+  color:var(--text);
+  border:1px solid var(--line);
+}
+.btn-ghost:hover{background:var(--raise)}
+.btn-sm{height:38px;padding:0 14px;border-radius:10px;font-size:14px}
+
+/* Hero */
+.hero{
+  display:grid;
+  grid-template-columns:1.12fr .88fr;
+  gap:44px;
+  align-items:center;
+  padding:64px 0 72px;
+}
+.eyebrow{
+  display:inline-flex;
+  align-items:center;
+  gap:8px;
+  background:var(--panel);
+  border:1px solid var(--line);
+  color:var(--ok);
+  border-radius:999px;
+  padding:6px 14px;
+  font-size:13px;
+  font-weight:500;
+  margin-bottom:20px;
+}
+.eyebrow .dot{width:7px;height:7px;border-radius:50%;background:var(--ok)}
+h1{
+  font:700 clamp(40px, 6vw, 64px)/1.03 var(--head);
+  letter-spacing:-.03em;
+  margin-bottom:18px;
+}
+h1 span{color:var(--accent)}
+.hero-lead{
+  color:var(--muted);
+  font-size:18px;
+  line-height:1.58;
+  max-width:540px;
+  margin-bottom:28px;
+}
+.hero-lead b{color:var(--text);font-weight:600}
+.hero-ctas{
+  display:flex;
+  flex-wrap:wrap;
+  gap:12px;
+  margin-bottom:24px;
+}
+.hero-meta{
+  display:flex;
+  flex-wrap:wrap;
+  gap:18px;
+  color:var(--idle);
+  font-size:13.5px;
+}
+.hero-meta span{display:inline-flex;align-items:center;gap:6px}
+.hero-meta svg{width:16px;height:16px;color:var(--ok)}
+
+/* Interactive Phone Mockup */
+.phone-wrap{display:flex;justify-content:center}
+.phone{
+  width:100%;
+  max-width:360px;
+  background:var(--bg);
+  border-radius:34px;
+  border:1px solid var(--line);
+  padding:18px 18px 16px;
+  box-shadow:0 28px 70px rgba(0,0,0,0.48), 0 0 0 6px rgba(21,50,52,0.42);
+}
+.p-head{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  margin-bottom:14px;
+}
+.p-brand{display:flex;align-items:center;gap:8px;font:700 17px var(--head)}
+.p-brand i{width:8px;height:8px;border-radius:50%;background:var(--accent)}
+.p-nav{display:flex;gap:5px;margin-bottom:18px}
+.p-tab{
+  flex:1;
+  text-align:left;
+  color:var(--idle);
+  font-size:11.5px;
+  font-weight:500;
+  cursor:pointer;
+}
+.p-tab::before{
+  content:"";
+  display:block;
+  height:3.5px;
+  border-radius:2px;
+  background:var(--raise);
+  margin-bottom:6px;
+}
+.p-tab.done{color:var(--muted)}
+.p-tab.done::before{background:var(--ok)}
+.p-tab.on{color:var(--text)}
+.p-tab.on::before{background:var(--accent)}
+.p-stage{min-height:286px}
+.p-count{font-size:12px;color:var(--accent);margin-bottom:5px;font-weight:500}
+.p-title{font:700 24px/1.1 var(--head);letter-spacing:-.02em;margin-bottom:8px}
+.p-sub{color:var(--muted);font-size:13.5px;margin-bottom:14px;line-height:1.45}
+.p-card{
+  display:flex;
+  align-items:center;
+  gap:11px;
+  background:var(--panel);
+  border:1.5px solid transparent;
+  border-radius:14px;
+  padding:12px;
+  margin-bottom:9px;
+}
+.p-card.sel{background:var(--raise);border-color:var(--accent)}
+.p-dot{width:9px;height:9px;border-radius:50%;background:var(--idle);flex:none}
+.p-dot.ok{background:var(--ok)}
+.p-card strong{display:block;font:700 14.5px var(--head)}
+.p-card small{display:block;color:var(--muted);font-size:12px}
+.p-ico{
+  width:36px;height:36px;border-radius:10px;
+  display:grid;place-items:center;font:700 17px var(--head);flex:none;
+}
+.p-chain{
+  display:flex;align-items:center;gap:5px;
+  background:var(--panel);border-radius:16px;padding:14px 10px;margin-bottom:10px;
+}
+.p-node{
+  flex:1;background:var(--bg);border-radius:10px;padding:10px 4px;
+  text-align:center;font-size:11px;font-weight:600;
+}
+.p-node svg{display:block;margin:0 auto 4px;width:16px;height:16px;color:var(--accent)}
+.p-wire{width:14px;height:2.5px;border-radius:2px;background:var(--accent)}
+.p-area{
+  background:var(--panel);border:1.5px solid var(--accent);border-radius:14px;
+  padding:12px;color:var(--text);font-size:13.5px;min-height:92px;line-height:1.45;
+  margin-bottom:10px;
+}
+.p-chips{display:flex;flex-wrap:wrap;gap:6px}
+.p-chip{
+  background:var(--panel);border:1px solid var(--line);color:var(--muted);
+  border-radius:999px;padding:5px 10px;font-size:11.5px;
+}
+.p-cta{
+  width:100%;height:46px;border-radius:14px;background:var(--accent);
+  color:var(--accent-ink);font:700 15px var(--head);margin-top:12px;
+}
+
+/* Sections */
+section{padding:54px 0}
+.sec-head{max-width:620px;margin-bottom:28px}
+.kicker{color:var(--accent);font-size:13px;font-weight:600;margin-bottom:8px;letter-spacing:.02em}
+h2{font:700 clamp(28px,4vw,40px)/1.08 var(--head);letter-spacing:-.025em;margin-bottom:10px}
+.sec-sub{color:var(--muted);font-size:16.5px}
+
+/* Grids */
+.grid-4{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
+.grid-3{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+.grid-2{display:grid;grid-template-columns:repeat(2,1fr);gap:14px}
+
+.card{
+  background:var(--panel);
+  border:1px solid var(--line);
+  border-radius:20px;
+  padding:22px;
+  transition:border-color .16s ease, background .16s ease;
+}
+.card:hover{background:var(--raise);border-color:rgba(243,185,77,0.45)}
+.step-num{
+  font:700 13px var(--mono);
+  color:var(--accent);
+  margin-bottom:12px;
+}
+.card h3{font:700 20px/1.15 var(--head);margin-bottom:8px;letter-spacing:-.01em}
+.card p{color:var(--muted);font-size:14.5px;line-height:1.52}
+
+/* Agent Cards */
+.agent-top{display:flex;align-items:center;gap:14px;margin-bottom:14px}
+.agent-ico{
+  width:50px;height:50px;border-radius:14px;
+  display:grid;place-items:center;font:700 23px var(--head);flex:none;
+}
+.cmd-row{
+  display:flex;align-items:center;gap:8px;
+  background:var(--bg);border:1px solid var(--line);border-radius:12px;
+  padding:10px 12px;margin-top:16px;
+}
+.cmd-row code{
+  font:400 12.5px var(--mono);color:var(--text);
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;
+}
+.copy-btn{
+  background:var(--raise);color:var(--text);
+  border-radius:8px;padding:6px 11px;font-size:12.5px;font-weight:500;flex:none;
+}
+.copy-btn:hover{background:var(--accent);color:var(--accent-ink)}
+
+/* Feature Icon */
+.f-ico{
+  width:42px;height:42px;border-radius:12px;
+  background:var(--bg);border:1px solid var(--line);
+  display:grid;place-items:center;color:var(--accent);margin-bottom:14px;
+}
+
+/* Setup Terminal Block */
+.setup-card{
+  background:var(--panel);
+  border:1px solid var(--line);
+  border-radius:24px;
+  padding:28px;
+  display:grid;
+  grid-template-columns:1fr 1.15fr;
+  gap:28px;
+  align-items:center;
+}
+.term{
+  background:var(--bg);
+  border:1px solid var(--line);
+  border-radius:16px;
+  overflow:hidden;
+}
+.term-bar{
+  display:flex;align-items:center;justify-content:space-between;
+  padding:10px 14px;border-bottom:1px solid var(--line);
+  font:500 12px var(--mono);color:var(--muted);
+}
+.term-dots{display:flex;gap:6px}
+.term-dots i{width:9px;height:9px;border-radius:50%;background:var(--line)}
+.term-body{
+  padding:16px;
+  font:400 13px/1.65 var(--mono);
+  color:var(--text);
+  overflow-x:auto;
+}
+.term-body .prompt{color:var(--accent)}
+.term-body .ok{color:var(--ok)}
+
+/* Story Banner */
+.story{
+  background:linear-gradient(135deg, var(--panel) 0%, #193b3c 100%);
+  border:1px solid var(--tag-border);
+  border-radius:24px;
+  padding:34px;
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:28px;
+}
+.story h2{font-size:clamp(26px,3.2vw,34px);margin-bottom:10px}
+.story p{color:var(--muted);max-width:640px;font-size:15.5px;line-height:1.6}
+.story b{color:var(--text);font-weight:600}
+
+/* Footer */
+footer{
+  border-top:1px solid rgba(42,85,88,0.5);
+  padding:32px 0 46px;
+  margin-top:24px;
+}
+.foot{
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  justify-content:space-between;
+  gap:16px;
+  color:var(--muted);
+  font-size:14px;
+}
+.foot-links{display:flex;flex-wrap:wrap;gap:20px}
+.foot-links a:hover{color:var(--accent)}
+
+/* Toast */
+.toast{
+  position:fixed;left:50%;bottom:24px;transform:translate(-50%,16px);
+  background:var(--text);color:var(--bg);
+  border-radius:12px;padding:11px 18px;font-weight:600;font-size:14px;
+  opacity:0;pointer-events:none;transition:.22s ease;z-index:50;
+  box-shadow:0 12px 30px rgba(0,0,0,0.4);
+}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+
+@media(max-width:960px){
+  .hero{grid-template-columns:1fr;padding:42px 0 48px}
+  .grid-4{grid-template-columns:repeat(2,1fr)}
+  .grid-3{grid-template-columns:1fr}
+  .setup-card{grid-template-columns:1fr}
+  .story{flex-direction:column;align-items:flex-start}
+  .nav-links{display:none}
+}
+@media(max-width:580px){
+  .grid-4,.grid-2{grid-template-columns:1fr}
+  .hero-ctas .btn{width:100%}
+  .nav-right .btn-ghost{display:none}
+}
+</style>
+</head>
+<body>
+<div class="glow"></div>
+<div class="glow-2"></div>
+
+<header>
+  <div class="wrap nav">
+    <a href="#" class="brand"><i></i>CodeServer <span class="tag">v1.0.0</span></a>
+    <nav class="nav-links" aria-label="Primary">
+      <a href="#flow">How it works</a>
+      <a href="#agents">Agents</a>
+      <a href="#features">Features</a>
+      <a href="#setup">Setup</a>
+    </nav>
+    <div class="nav-right">
+      <a href="https://github.com/Hello-Mirage/HackdayTIU" target="_blank" rel="noopener" class="btn btn-ghost btn-sm">GitHub</a>
+      <a href="https://github.com/Hello-Mirage/HackdayTIU/releases/download/v1.0.0/CodeServer.apk" class="btn btn-primary btn-sm">Download APK</a>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+  <!-- HERO -->
+  <section class="hero">
+    <div>
+      <div class="eyebrow"><span class="dot"></span>Built on a phone at HackdayTIU</div>
+      <h1>Cloud coding, <span>right from your phone.</span></h1>
+      <p class="hero-lead">
+        No laptop. No paid cloud IDE. <b>CodeServer</b> connects <b>GitHub Codespaces</b> to <b>Termux</b> over SSH in one tap — and launches <b>Antigravity CLI</b>, <b>Claude Code</b>, or <b>Codex CLI</b> inside a live shell.
+      </p>
+      <div class="hero-ctas">
+        <a href="https://github.com/Hello-Mirage/HackdayTIU/releases/download/v1.0.0/CodeServer.apk" class="btn btn-primary">
+          <svg viewBox="0 0 24 24"><path d="M12 4v11m-4-4 4 4 4-4M5 20h14"/></svg>
+          Download Android APK
+        </a>
+        <a href="https://github.com/Hello-Mirage/HackdayTIU" target="_blank" rel="noopener" class="btn btn-ghost">
+          <svg viewBox="0 0 24 24"><path d="M9 19c-4 1.5-4-2-6-2m12 4v-3.5a3 3 0 0 0-.8-2.3c2.7-.3 5.5-1.3 5.5-6A4.6 4.6 0 0 0 19.5 4a4.3 4.3 0 0 0-.1-3.2S18.3.5 15 2.7a11.5 11.5 0 0 0-6 0C5.7.5 4.6.8 4.6.8A4.3 4.3 0 0 0 4.5 4 4.6 4.6 0 0 0 3.3 7.2c0 4.7 2.8 5.7 5.5 6A3 3 0 0 0 8 15.5V21" transform="translate(0 1)"/></svg>
+          View Source
+        </a>
+      </div>
+      <div class="hero-meta">
+        <span><svg viewBox="0 0 24 24"><path d="m5 12 4 4 10-10"/></svg>Free with GitHub Codespaces</span>
+        <span><svg viewBox="0 0 24 24"><path d="m5 12 4 4 10-10"/></svg>Native Kotlin Termux bridge</span>
+        <span><svg viewBox="0 0 24 24"><path d="m5 12 4 4 10-10"/></svg>Coded with Antigravity CLI</span>
+      </div>
+    </div>
+
+    <!-- Interactive 4-step Phone Preview -->
+    <div class="phone-wrap">
+      <div class="phone" aria-label="Interactive CodeServer preview">
+        <div class="p-head">
+          <div class="p-brand"><i></i>CodeServer</div>
+          <span class="tag">Preview</span>
+        </div>
+        <div class="p-nav" id="pNav"></div>
+        <div class="p-stage" id="pStage"></div>
+        <button class="p-cta" id="pCta"></button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 4 STEPS -->
+  <section id="flow">
+    <div class="sec-head">
+      <p class="kicker">HOW IT WORKS</p>
+      <h2>Four calm taps from zero to shipping.</h2>
+      <p class="sec-sub">Setting up GitHub Codespaces SSH in Termux used to be miserable. Now it’s a guided 4-step flow.</p>
+    </div>
+    <div class="grid-4">
+      <article class="card">
+        <div class="step-num">01 / SPACE</div>
+        <h3>Start a Codespace</h3>
+        <p>Connect GitHub via token or Device Flow, pick any existing repo, or create a brand new repo and spin up its cloud VM.</p>
+      </article>
+      <article class="card">
+        <div class="step-num">02 / TERMUX</div>
+        <h3>Connect SSH Bridge</h3>
+        <p>Our Kotlin native module calls Termux’s <code style="font-family:var(--mono);font-size:12.5px;color:var(--accent)">RunCommandService</code> directly via <code style="font-family:var(--mono);font-size:12.5px;color:var(--text)">startService()</code> and opens a lasting tmux SSH tunnel.</p>
+      </article>
+      <article class="card">
+        <div class="step-num">03 / AGENT</div>
+        <h3>Install Your Agent</h3>
+        <p>Pick Antigravity CLI, Claude Code, or Codex CLI — or install all three directly inside your Codespace over SSH.</p>
+      </article>
+      <article class="card">
+        <div class="step-num">04 / PROMPT</div>
+        <h3>Speak or Type</h3>
+        <p>Send prompts straight into the open agent shell via <code style="font-family:var(--mono);font-size:12.5px;color:var(--text)">tmux send-keys</code> — by typing or voice.</p>
+      </article>
+    </div>
+  </section>
+
+  <!-- AGENTS -->
+  <section id="agents">
+    <div class="sec-head">
+      <p class="kicker">AGENTIC BY DESIGN</p>
+      <h2>Your favourite coding CLIs, one button away.</h2>
+      <p class="sec-sub">CodeServer uses each agent’s official installer and launches its interactive shell inside your Codespace.</p>
+    </div>
+    <div class="grid-3">
+      <article class="card">
+        <div class="agent-top">
+          <div class="agent-ico" style="background:#1d4a63;color:#8fd3f4">A</div>
+          <div><h3>Antigravity CLI</h3><p style="font-size:13px">Google · <code style="font-family:var(--mono)">agy</code></p></div>
+        </div>
+        <p>Autonomous terminal-first agentic builder. Literally the exact CLI that coded CodeServer from a phone.</p>
+        <div class="cmd-row">
+          <code>curl -fsSL https://antigravity.google/cli/install.sh | bash</code>
+          <button class="copy-btn" data-copy="curl -fsSL https://antigravity.google/cli/install.sh | bash">Copy</button>
+        </div>
+      </article>
+
+      <article class="card">
+        <div class="agent-top">
+          <div class="agent-ico" style="background:#5a3a22;color:#f3b94d">C</div>
+          <div><h3>Claude Code</h3><p style="font-size:13px">Anthropic · <code style="font-family:var(--mono)">claude</code></p></div>
+        </div>
+        <p>Deep repository reasoning for architecture refactors, debugging, and clean multi-file edits straight from mobile.</p>
+        <div class="cmd-row">
+          <code>curl -fsSL https://claude.ai/install.sh | bash</code>
+          <button class="copy-btn" data-copy="curl -fsSL https://claude.ai/install.sh | bash">Copy</button>
+        </div>
+      </article>
+
+      <article class="card">
+        <div class="agent-top">
+          <div class="agent-ico" style="background:#1f4d3a;color:#86d9a4">X</div>
+          <div><h3>Codex CLI</h3><p style="font-size:13px">OpenAI · <code style="font-family:var(--mono)">codex</code></p></div>
+        </div>
+        <p>Fast terminal code generation and automated patch loops installed cleanly via npm inside your cloud workspace.</p>
+        <div class="cmd-row">
+          <code>npm install -g @openai/codex</code>
+          <button class="copy-btn" data-copy="npm install -g @openai/codex">Copy</button>
+        </div>
+      </article>
+    </div>
+  </section>
+
+  <!-- FEATURES -->
+  <section id="features">
+    <div class="sec-head">
+      <p class="kicker">BUILT FOR PHONES</p>
+      <h2>Everything you need when you only have a pocket screen.</h2>
+    </div>
+    <div class="grid-2">
+      <article class="card">
+        <div class="f-ico"><svg viewBox="0 0 24 24"><path d="M12 3v12m-4-4 4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg></div>
+        <h3>Direct GitHub Repos & Create Repo</h3>
+        <p>Browse and search all your GitHub repos, switch branches, or create a brand new public/private repository (auto-initialized with <code style="font-family:var(--mono);font-size:13px;color:var(--text)">main</code>) and immediately boot a Codespace on it.</p>
+      </article>
+      <article class="card">
+        <div class="f-ico"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="m7 10 3 2-3 2m5 1h4"/></svg></div>
+        <h3>Real Native Android Termux Bridge</h3>
+        <p>Includes a custom Expo config plugin and Kotlin <code style="font-family:var(--mono);font-size:13px;color:var(--text)">TermuxBridgeModule</code> that injects <code style="font-family:var(--mono);font-size:13px;color:var(--accent)">RUN_COMMAND</code> permissions and calls <code style="font-family:var(--mono);font-size:13px;color:var(--text)">startService()</code> directly.</p>
+      </article>
+      <article class="card">
+        <div class="f-ico"><svg viewBox="0 0 24 24"><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v3"/></svg></div>
+        <h3>Voice Input: Whisper Small & Gemini 3.8 TTS</h3>
+        <p>Download offline <b>Whisper Small</b> (<code style="font-family:var(--mono);font-size:12.5px;color:var(--text)">ggml-small.bin</code>) with live progress, or use the <b>Gemini API</b> for speech transcription and expressive read-back with <b>gemini-3.8-flash-tts</b>.</p>
+      </article>
+      <article class="card">
+        <div class="f-ico"><svg viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></div>
+        <h3>Private & Zero Backend Fees</h3>
+        <p>Your GitHub and Gemini keys stay strictly on your phone. Cloud compute comes from GitHub Codespaces’ free tier — no subscription, no middleman server.</p>
+      </article>
+    </div>
+  </section>
+
+  <!-- SETUP -->
+  <section id="setup">
+    <div class="setup-card">
+      <div>
+        <p class="kicker">ONE-TIME TERMUX SETUP</p>
+        <h2>Ready in under 60 seconds.</h2>
+        <p class="sec-sub" style="margin-bottom:20px">Install Termux from <b>F-Droid</b> (not the outdated Play Store build), allow <i>Run commands in Termux environment</i> for CodeServer, and paste this once:</p>
+        <div style="display:flex;flex-wrap:wrap;gap:10px">
+          <a href="https://f-droid.org/packages/com.termux/" target="_blank" rel="noopener" class="btn btn-ghost btn-sm">Get Termux (F-Droid) ↗</a>
+          <a href="https://github.com/Hello-Mirage/HackdayTIU/releases/tag/v1.0.0" target="_blank" rel="noopener" class="btn btn-primary btn-sm">Release v1.0.0 ↗</a>
+        </div>
+      </div>
+      <div class="term">
+        <div class="term-bar">
+          <div class="term-dots"><i></i><i></i><i></i></div>
+          <span>TERMUX BOOTSTRAP</span>
+          <button class="copy-btn" data-copy='pkg install -y openssh gh tmux nodejs && echo "allow-external-apps=true" >> ~/.termux/termux.properties && gh auth login --web --scopes codespace,repo,read:org'>Copy</button>
+        </div>
+        <div class="term-body">
+          <div><span class="prompt">$</span> pkg install -y openssh gh tmux nodejs</div>
+          <div><span class="prompt">$</span> echo "allow-external-apps=true" &gt;&gt; ~/.termux/termux.properties</div>
+          <div><span class="prompt">$</span> gh auth login --web --scopes codespace,repo,read:org</div>
+          <div class="ok">✔ Termux bridge ready for CodeServer</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- STORY -->
+  <section>
+    <div class="story">
+      <div>
+        <p class="kicker">THE STORY</p>
+        <h2>My laptop got stolen — so I built this on a phone.</h2>
+        <p>Right around <b>HackdayTIU</b>, I lost my laptop and still wanted to ship. Many students only have a smartphone and can’t pay for Replit. GitHub Codespaces gives you a real free cloud machine, and <b>CodeServer</b> removes the painful Termux SSH setup. The entire app was <b>coded using Antigravity CLI (agy)</b> right inside GitHub Codespaces.</p>
+      </div>
+      <a href="https://github.com/Hello-Mirage/HackdayTIU/releases/download/v1.0.0/CodeServer.apk" class="btn btn-primary">Download CodeServer.apk</a>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap foot">
+    <div><strong style="color:var(--text);font-family:var(--head)">CodeServer</strong> · Built at HackdayTIU on a phone using Antigravity CLI</div>
+    <div class="foot-links">
+      <a href="https://github.com/Hello-Mirage/HackdayTIU" target="_blank" rel="noopener">GitHub</a>
+      <a href="https://github.com/Hello-Mirage/HackdayTIU/releases" target="_blank" rel="noopener">Releases</a>
+      <a href="https://f-droid.org/packages/com.termux/" target="_blank" rel="noopener">Termux</a>
+      <a href="https://antigravity.google/cli" target="_blank" rel="noopener">Antigravity CLI</a>
+    </div>
+  </div>
+</footer>
+
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+const toastEl = document.getElementById('toast');
+let toastT;
+function toast(msg){
+  toastEl.textContent = msg;
+  toastEl.classList.add('show');
+  clearTimeout(toastT);
+  toastT = setTimeout(()=>toastEl.classList.remove('show'), 1800);
+}
+
+document.querySelectorAll('[data-copy]').forEach(btn=>{
+  btn.addEventListener('click', async ()=>{
+    const text = btn.getAttribute('data-copy');
+    try { await navigator.clipboard.writeText(text); } catch {}
+    toast('Copied to clipboard');
+  });
+});
+
+// Interactive 4-step phone mockup
+const labels = ['Space','Termux','Agent','Prompt'];
+let step = 0;
+const pNav = document.getElementById('pNav');
+const pStage = document.getElementById('pStage');
+const pCta = document.getElementById('pCta');
+
+function drawMock(){
+  pNav.innerHTML = labels.map((l,i)=>`<button class="p-tab ${i<step?'done':i===step?'on':''}" data-i="${i}">${l}</button>`).join('');
+  if(step === 0){
+    pStage.innerHTML = `
+      <div class="p-count">Step 1 of 4</div>
+      <div class="p-title">Start a GitHub Codespace</div>
+      <div class="p-sub">Pick a workspace, browse any repo, or create a new one.</div>
+      <div class="p-card sel"><i class="p-dot ok"></i><div><strong>HackdayTIU</strong><small>you/HackdayTIU · main</small></div></div>
+      <div class="p-card"><i class="p-dot"></i><div><strong>edge-api</strong><small>you/edge-api · feat/auth</small></div></div>
+    `;
+    pCta.textContent = 'Use HackdayTIU';
+  } else if(step === 1){
+    pStage.innerHTML = `
+      <div class="p-count">Step 2 of 4</div>
+      <div class="p-title">Connect the Termux bridge</div>
+      <div class="p-sub">Opening persistent SSH tunnel to HackdayTIU.</div>
+      <div class="p-chain">
+        <div class="p-node"><svg viewBox="0 0 24 24"><rect x="7" y="2" width="10" height="20" rx="2.5"/><path d="M11 18h2"/></svg>App</div>
+        <div class="p-wire"></div>
+        <div class="p-node"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="m7 10 3 2-3 2m5 1h4"/></svg>Termux</div>
+        <div class="p-wire"></div>
+        <div class="p-node"><svg viewBox="0 0 24 24"><path d="M7 18a4 4 0 0 1-.5-8 5.5 5.5 0 0 1 10.5-1A4.5 4.5 0 0 1 17 18z"/></svg>Space</div>
+      </div>
+      <div class="p-card sel"><i class="p-dot ok"></i><div><strong>Tunnel open</strong><small>Native RunCommandService active</small></div></div>
+    `;
+    pCta.textContent = 'Continue';
+  } else if(step === 2){
+    pStage.innerHTML = `
+      <div class="p-count">Step 3 of 4</div>
+      <div class="p-title">Pick your coding agent</div>
+      <div class="p-sub">Install and launch over Termux SSH.</div>
+      <div class="p-card sel"><span class="p-ico" style="background:#1d4a63;color:#8fd3f4">A</span><div><strong>Antigravity</strong><small>curl antigravity.google/cli/install.sh</small></div></div>
+      <div class="p-card"><span class="p-ico" style="background:#5a3a22;color:#f3b94d">C</span><div><strong>Claude Code</strong><small>curl claude.ai/install.sh</small></div></div>
+      <div class="p-card"><span class="p-ico" style="background:#1f4d3a;color:#86d9a4">X</span><div><strong>Codex CLI</strong><small>npm install -g @openai/codex</small></div></div>
+    `;
+    pCta.textContent = 'Install and open Antigravity';
+  } else {
+    pStage.innerHTML = `
+      <div class="p-count">Step 4 of 4</div>
+      <div class="p-title">Tell it what to build</div>
+      <div class="p-sub">Relays into the open agy shell via tmux.</div>
+      <div class="p-area">Scaffold a clean login screen with validation and update the README.</div>
+      <div class="p-chips">
+        <span class="p-chip">Add login</span>
+        <span class="p-chip">Write tests</span>
+        <span class="p-chip">Fix build</span>
+      </div>
+    `;
+    pCta.textContent = 'Send to agent';
+  }
+}
+
+pNav.addEventListener('click', e=>{
+  const b = e.target.closest('.p-tab');
+  if(b){ step = Number(b.dataset.i); drawMock(); }
+});
+pCta.addEventListener('click', ()=>{
+  if(step === 3){
+    toast('Sent to live shell over SSH');
+    step = 0;
+  } else {
+    step++;
+  }
+  drawMock();
+});
+drawMock();
+</script>
+</body>
+</html>
