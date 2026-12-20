@@ -213,7 +213,7 @@ class TermuxBridgeModule(
                 putExtra("com.termux.RUN_COMMAND_ARGUMENTS", arrayOf("-lc", command))
                 putExtra("com.termux.RUN_COMMAND_WORKDIR", TERMUX_HOME)
                 putExtra("com.termux.RUN_COMMAND_BACKGROUND", background)
-                putExtra("com.termux.RUN_COMMAND_SESSION_ACTION", if (background) "2" else "1")
+                putExtra("com.termux.RUN_COMMAND_SESSION_ACTION", if (background) "1" else "0")
                 putExtra("com.termux.RUN_COMMAND_LABEL", "CodeServer")
                 putExtra("com.termux.RUN_COMMAND_DESCRIPTION", "Running CodeServer command in Termux")
                 putExtra("com.termux.RUN_COMMAND_PENDING_INTENT", pendingIntent)
