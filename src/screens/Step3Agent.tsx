@@ -29,10 +29,9 @@ export function Step3Agent({
   return (
     <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
       <Text style={styles.count}>Step 3 of 4</Text>
-      <Text style={styles.h1}>Pick your coding agent</Text>
+      <Text style={styles.h1}>Pick your agent</Text>
       <Text style={styles.lead}>
-        Opens Termux straight into <Text style={styles.bold}>{csName}</Text> over SSH, installs your
-        agent, and drops you into its live interactive shell for sign-in and coding.
+        Installs automatically inside <Text style={styles.bold}>{csName}</Text> when you connect.
       </Text>
 
       <View style={styles.list}>
@@ -76,9 +75,6 @@ export function Step3Agent({
                   </Pressable>
                 </View>
                 <Text style={styles.desc}>{agent.tagline}</Text>
-                <Text style={styles.code} numberOfLines={1}>
-                  {agent.installCommand}
-                </Text>
               </View>
 
               <View style={[styles.radio, checked && styles.radioOn]}>
