@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  Linking,
   Modal,
   Pressable,
   ScrollView,
@@ -37,6 +38,24 @@ import { COLORS, FONTS, RADIUS } from '../theme/tokens';
 import { Codespace } from '../types';
 
 export type TerminalModalMode = 'termux' | 'web' | 'ssh';
+
+function stripAnsi(input: string): string {
+  return input
+    .replace(/\x1b\][^\x07]*(?:\x07|\x1b\\)/g, '')
+    .replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, '')
+    .replace(/\r/g, '');
+}
+
+function extractBestUrl(text: string): string | null {
+  const clean = stripAnsi(text);
+  const matches = clean.match(/https?:\/\/[^\s"'<>)\]]+/g);
+  if (!matches || matches.length === 0) return null;
+  const authMatch = [...matches]
+    .reverse()
+    .find((u) => /accounts\.google\.com|oauth|signin|login|auth|device/i.test(u));
+  const picked = (authMatch || matches[matches.length - 1]).replace(/[.,;:!?]+$/, '');
+  return picked.length >= 12 ? picked : null;
+}
 
 interface BuiltInTerminalModalProps {
   visible: boolean;
@@ -81,7 +100,10 @@ export function BuiltInTerminalModal({
   const [termuxProgress, setTermuxProgress] = useState<EmbeddedBootstrapProgress | null>(null);
   const [termuxCols, setTermuxCols] = useState(80);
   const [termuxRows, setTermuxRows] = useState(24);
+  const [detectedUrl, setDetectedUrl] = useState<string | null>(null);
+  const [copySheetText, setCopySheetText] = useState<string | null>(null);
   const termuxBufferRef = useRef<string>('');
+  const termuxPlainRef = useRef<string>('');
   const termuxWebReadyRef = useRef(false);
 
   const webRef = useRef<WebView<{}> | null>(null);
@@ -108,6 +130,12 @@ export function BuiltInTerminalModal({
       },
       onData: (sid, chunk) => {
         if (termuxSessionId && sid !== termuxSessionId) return;
+        // Track recent plain text to auto-detect OAuth/sign-in URLs (e.g. Antigravity CLI)
+        termuxPlainRef.current = `${termuxPlainRef.current}${stripAnsi(chunk)}`.slice(-6000);
+        const foundUrl = extractBestUrl(termuxPlainRef.current);
+        if (foundUrl) {
+          setDetectedUrl((prev) => (prev === foundUrl ? prev : foundUrl));
+        }
         if (termuxWebReadyRef.current && termuxWebRef.current) {
           termuxWebRef.current.injectJavaScript(
             `window.__write && window.__write(${JSON.stringify(chunk)}); true;`
@@ -272,9 +300,52 @@ export function BuiltInTerminalModal({
     }
   };
 
+  const handleCopyFromTermux = (openSheet = false) => {
+    const modeName = openSheet ? 'sheet' : 'clipboard';
+    termuxWebRef.current?.injectJavaScript(
+      `window.__sendCopy && window.__sendCopy(${JSON.stringify(modeName)}); true;`
+    );
+  };
+
+  const handleOpenDetectedUrl = async () => {
+    if (!detectedUrl) return;
+    try {
+      await Linking.openURL(detectedUrl);
+    } catch {
+      await Clipboard.setStringAsync(detectedUrl);
+      onToast('URL copied to clipboard');
+    }
+  };
+
+  const handleCopyDetectedUrl = async () => {
+    if (!detectedUrl) return;
+    await Clipboard.setStringAsync(detectedUrl);
+    onToast('Sign-in URL copied');
+  };
+
   const handleTermuxWebMsg = (raw: string) => {
     try {
-      const msg = JSON.parse(raw) as { type: string; data?: string; cols?: number; rows?: number };
+      const msg = JSON.parse(raw) as {
+        type: string;
+        data?: string;
+        text?: string;
+        mode?: string;
+        cols?: number;
+        rows?: number;
+      };
+      if (msg.type === 'copy') {
+        const text = (msg.text || '').trim();
+        if (!text) {
+          onToast('Nothing to copy yet');
+          return;
+        }
+        if (msg.mode === 'sheet') {
+          setCopySheetText(text);
+        } else {
+          Clipboard.setStringAsync(text).then(() => onToast('Copied terminal text'));
+        }
+        return;
+      }
       if (msg.type === 'ready') {
         termuxWebReadyRef.current = true;
         if (msg.cols && msg.rows) {
@@ -448,12 +519,52 @@ export function BuiltInTerminalModal({
                       handleTermuxWebMsg(e.nativeEvent.data)
                     }
                   />
+                  {detectedUrl ? (
+                    <View style={styles.urlDetectBar}>
+                      <Ionicons name="link-outline" size={16} color={COLORS.accent} />
+                      <Text style={styles.urlDetectText} numberOfLines={1}>
+                        {detectedUrl}
+                      </Text>
+                      <Pressable
+                        onPress={handleCopyDetectedUrl}
+                        style={({ pressed }) => [styles.urlActionBtn, pressed && { opacity: 0.78 }]}
+                      >
+                        <Text style={styles.urlActionText}>Copy</Text>
+                      </Pressable>
+                      <Pressable
+                        onPress={handleOpenDetectedUrl}
+                        style={({ pressed }) => [
+                          styles.urlActionBtn,
+                          styles.urlActionPrimary,
+                          pressed && { opacity: 0.82 },
+                        ]}
+                      >
+                        <Text style={styles.urlActionPrimaryText}>Open</Text>
+                      </Pressable>
+                      <Pressable
+                        onPress={() => setDetectedUrl(null)}
+                        accessibilityLabel="Dismiss URL"
+                        style={{ paddingHorizontal: 4, paddingVertical: 4 }}
+                      >
+                        <Ionicons name="close" size={16} color={COLORS.idle} />
+                      </Pressable>
+                    </View>
+                  ) : null}
                   <ScrollView
                     horizontal
                     showsHorizontalScrollIndicator={false}
                     contentContainerStyle={styles.keysBar}
                     style={styles.keysWrap}
                   >
+                    <Pressable onPress={() => handleCopyFromTermux(false)} style={styles.keyBtn}>
+                      <Text style={[styles.keyText, { color: COLORS.accent }]}>COPY</Text>
+                    </Pressable>
+                    <Pressable onPress={() => handleCopyFromTermux(true)} style={styles.keyBtn}>
+                      <Text style={styles.keyText}>SELECT</Text>
+                    </Pressable>
+                    <Pressable onPress={handlePaste} style={styles.keyBtn}>
+                      <Text style={styles.keyText}>PASTE</Text>
+                    </Pressable>
                     <Pressable onPress={() => handleSendKey('\x1b')} style={styles.keyBtn}>
                       <Text style={styles.keyText}>ESC</Text>
                     </Pressable>
@@ -480,9 +591,6 @@ export function BuiltInTerminalModal({
                     </Pressable>
                     <Pressable onPress={() => handleSendKey('|')} style={styles.keyBtn}>
                       <Text style={styles.keyText}>|</Text>
-                    </Pressable>
-                    <Pressable onPress={handlePaste} style={styles.keyBtn}>
-                      <Text style={styles.keyText}>PASTE</Text>
                     </Pressable>
                     <Pressable
                       onPress={() =>
@@ -738,6 +846,42 @@ export function BuiltInTerminalModal({
           </ScrollView>
         )}
       </SafeAreaView>
+
+      {/* Native selectable text sheet so Android long-press copy always works */}
+      <Modal
+        visible={copySheetText !== null}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setCopySheetText(null)}
+      >
+        <View style={styles.sheetBackdrop}>
+          <View style={styles.copySheet}>
+            <View style={styles.copySheetHead}>
+              <Text style={styles.copySheetTitle}>Copy terminal output</Text>
+              <Pressable onPress={() => setCopySheetText(null)} style={styles.iconBtn}>
+                <Ionicons name="close" size={18} color={COLORS.text} />
+              </Pressable>
+            </View>
+            <ScrollView style={styles.copySheetScroll}>
+              <Text style={styles.copySheetText} selectable>
+                {copySheetText || ''}
+              </Text>
+            </ScrollView>
+            <Pressable
+              onPress={async () => {
+                if (copySheetText) {
+                  await Clipboard.setStringAsync(copySheetText);
+                  onToast('Copied all output');
+                }
+                setCopySheetText(null);
+              }}
+              style={({ pressed }) => [styles.connectBtn, pressed && { opacity: 0.88 }]}
+            >
+              <Text style={styles.connectText}>Copy all</Text>
+            </Pressable>
+          </View>
+        </View>
+      </Modal>
     </Modal>
   );
 }
@@ -857,6 +1001,81 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.panel,
     borderTopWidth: 1,
     borderTopColor: COLORS.line,
+  },
+  urlDetectBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    backgroundColor: COLORS.raise,
+    borderTopWidth: 1,
+    borderTopColor: COLORS.tagBorder,
+  },
+  urlDetectText: {
+    flex: 1,
+    color: COLORS.text,
+    fontFamily: FONTS.mono,
+    fontSize: 11.5,
+  },
+  urlActionBtn: {
+    backgroundColor: COLORS.panel,
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderWidth: 1,
+    borderColor: COLORS.line,
+  },
+  urlActionText: {
+    color: COLORS.text,
+    fontFamily: FONTS.bodySemi,
+    fontSize: 12,
+  },
+  urlActionPrimary: {
+    backgroundColor: COLORS.accent,
+    borderColor: COLORS.accent,
+  },
+  urlActionPrimaryText: {
+    color: COLORS.accentInk,
+    fontFamily: FONTS.headBold,
+    fontSize: 12,
+  },
+  sheetBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(8,24,25,0.78)',
+    justifyContent: 'flex-end',
+  },
+  copySheet: {
+    backgroundColor: COLORS.panel,
+    borderTopLeftRadius: 22,
+    borderTopRightRadius: 22,
+    borderTopWidth: 1,
+    borderColor: COLORS.line,
+    padding: 18,
+    maxHeight: '72%',
+    gap: 12,
+  },
+  copySheetHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  copySheetTitle: {
+    color: COLORS.text,
+    fontFamily: FONTS.headBold,
+    fontSize: 17,
+  },
+  copySheetScroll: {
+    backgroundColor: COLORS.bg,
+    borderRadius: RADIUS.cmd,
+    padding: 12,
+    maxHeight: 320,
+  },
+  copySheetText: {
+    color: COLORS.text,
+    fontFamily: FONTS.mono,
+    fontSize: 12,
+    lineHeight: 18,
   },
   keysBar: {
     flexDirection: 'row',
