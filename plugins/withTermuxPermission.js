@@ -6,6 +6,7 @@ const {
   withDangerousMod,
   withGradleProperties,
   withMainApplication,
+  withProjectBuildGradle,
 } = require('expo/config-plugins');
 
 const RUN_COMMAND_PERM = 'com.termux.permission.RUN_COMMAND';
@@ -15,45 +16,59 @@ const PACKAGE_IMPORT = 'import dev.hackdaytiu.codeserver.termux.TermuxBridgePack
 const RECEIVER_NAME = 'dev.hackdaytiu.codeserver.termux.TermuxResultReceiver';
 const RECEIVER_ACTION = 'dev.hackdaytiu.codeserver.TERMUX_RESULT';
 const JSCH_DEP = 'implementation("com.github.mwiede:jsch:2.28.9")';
+const TERMUX_TARGET_SDK = 28;
 
 /**
- * Expo Config Plugin for CodeServer:
- * 1. Injects com.termux.permission.RUN_COMMAND & <queries> for com.termux (optional fallback)
- * 2. Registers TermuxResultReceiver so headless Termux sends stdout/stderr back
- * 3. Copies Kotlin TermuxBridgeModule, DirectSshModule, GhTunnelModule, TermuxBridgePackage, TermuxResultReceiver
- * 4. Adds mwiede/jsch dependency and enables jniLibs.useLegacyPackaging = true so bundled libgh.so is executable
- * 5. Registers TermuxBridgePackage in MainApplication.kt
+ * Expo Config Plugin for CodeServer (Embedded Headless Termux Wrapper):
+ * 1. When package !== com.termux, adds RUN_COMMAND permission & <queries> for external Termux.
+ *    When package === com.termux (embedded Termux replacement mode), skips self-permission/query.
+ * 2. Registers TermuxResultReceiver for external bridge compatibility.
+ * 3. Sets targetSdkVersion = 28 so Android allows direct execve() of Termux binaries inside
+ *    /data/data/com.termux/files/usr/bin (same strategy as F-Droid Termux).
+ * 4. Copies Kotlin modules (EmbeddedTermuxModule, TermuxPty, TermuxBridgeModule, DirectSshModule,
+ *    GhTunnelModule, TermuxBridgePackage, TermuxResultReceiver) and CMake/JNI PTY source (termux.c).
+ * 5. Configures externalNativeBuild (CMake) to compile libtermux.so, adds mwiede/jsch,
+ *    enables expo.useLegacyPackaging=true (for libgh.so), and leaves bootstrap-aarch64.zip uncompressed.
+ * 6. Registers TermuxBridgePackage in MainApplication.kt.
  */
 module.exports = function withTermuxPermission(config) {
+  const androidPackage = config.android?.package || 'com.termux';
+  const isSelfTermux = androidPackage === TERMUX_PACKAGE;
+
   config = withAndroidManifest(config, (cfg) => {
     const manifest = cfg.modResults.manifest;
 
-    if (!manifest['uses-permission']) {
-      manifest['uses-permission'] = [];
-    }
-    const hasPerm = manifest['uses-permission'].some(
-      (entry) => entry.$ && entry.$['android:name'] === RUN_COMMAND_PERM
-    );
-    if (!hasPerm) {
-      manifest['uses-permission'].push({
-        $: { 'android:name': RUN_COMMAND_PERM },
-      });
-    }
+    if (!isSelfTermux) {
+      if (!manifest['uses-permission']) {
+        manifest['uses-permission'] = [];
+      }
+      const hasPerm = manifest['uses-permission'].some(
+        (entry) => entry.$ && entry.$['android:name'] === RUN_COMMAND_PERM
+      );
+      if (!hasPerm) {
+        manifest['uses-permission'].push({
+          $: { 'android:name': RUN_COMMAND_PERM },
+        });
+      }
 
-    if (!manifest.queries) {
-      manifest.queries = [];
-    }
-    const hasQuery = manifest.queries.some((q) =>
-      (q.package || []).some((p) => p.$ && p.$['android:name'] === TERMUX_PACKAGE)
-    );
-    if (!hasQuery) {
-      manifest.queries.push({
-        package: [{ $: { 'android:name': TERMUX_PACKAGE } }],
-      });
+      if (!manifest.queries) {
+        manifest.queries = [];
+      }
+      const hasQuery = manifest.queries.some((q) =>
+        (q.package || []).some((p) => p.$ && p.$['android:name'] === TERMUX_PACKAGE)
+      );
+      if (!hasQuery) {
+        manifest.queries.push({
+          package: [{ $: { 'android:name': TERMUX_PACKAGE } }],
+        });
+      }
     }
 
     const app = manifest.application && manifest.application[0];
     if (app) {
+      if (!app.$) app.$ = {};
+      app.$['android:extractNativeLibs'] = 'true';
+
       if (!app.receiver) {
         app.receiver = [];
       }
@@ -89,14 +104,72 @@ module.exports = function withTermuxPermission(config) {
     return cfg;
   });
 
+  config = withProjectBuildGradle(config, (cfg) => {
+    let contents = cfg.modResults.contents;
+    if (/targetSdkVersion\s*=\s*/.test(contents)) {
+      contents = contents.replace(
+        /targetSdkVersion\s*=\s*[^\n]+/,
+        `targetSdkVersion = ${TERMUX_TARGET_SDK}`
+      );
+    } else if (/ext\s*\{/.test(contents)) {
+      contents = contents.replace(
+        /ext\s*\{/,
+        `ext {\n        targetSdkVersion = ${TERMUX_TARGET_SDK}`
+      );
+    }
+    cfg.modResults.contents = contents;
+    return cfg;
+  });
+
   config = withAppBuildGradle(config, (cfg) => {
     let contents = cfg.modResults.contents;
+
+    // Force targetSdkVersion = 28 inside defaultConfig so Termux binaries execute natively
+    if (/targetSdkVersion\s+rootProject\.ext\.targetSdkVersion/.test(contents)) {
+      contents = contents.replace(
+        /targetSdkVersion\s+rootProject\.ext\.targetSdkVersion/,
+        `targetSdkVersion ${TERMUX_TARGET_SDK}`
+      );
+    } else if (/targetSdkVersion\s+\d+/.test(contents)) {
+      contents = contents.replace(
+        /targetSdkVersion\s+\d+/,
+        `targetSdkVersion ${TERMUX_TARGET_SDK}`
+      );
+    }
+
+    // Add CMake externalNativeBuild for libtermux.so (real POSIX PTY engine)
+    if (!contents.includes('src/main/jni/CMakeLists.txt')) {
+      const cmakeBlock = `    externalNativeBuild {
+        cmake {
+            path file("src/main/jni/CMakeLists.txt")
+        }
+    }
+    androidResources {
+        noCompress += ["zip"]
+    }`;
+      if (contents.includes('android {')) {
+        contents = contents.replace(
+          /android\s*\{/,
+          `android {\n${cmakeBlock}`
+        );
+      }
+    }
+
+    // Restrict ABI filter to arm64-v8a when libgh.so & bootstrap-aarch64.zip are bundled
+    if (!contents.includes('abiFilters') && contents.includes('defaultConfig {')) {
+      contents = contents.replace(
+        /defaultConfig\s*\{/,
+        `defaultConfig {\n        ndk {\n            abiFilters "arm64-v8a"\n        }`
+      );
+    }
+
     if (!contents.includes('com.github.mwiede:jsch')) {
       contents = contents.replace(
         /dependencies\s*\{/,
         `dependencies {\n    ${JSCH_DEP}`
       );
     }
+
     cfg.modResults.contents = contents;
     return cfg;
   });
@@ -115,6 +188,8 @@ module.exports = function withTermuxPermission(config) {
       );
       fs.mkdirSync(destDir, { recursive: true });
       for (const file of [
+        'EmbeddedTermuxModule.kt',
+        'TermuxPty.kt',
         'TermuxBridgeModule.kt',
         'DirectSshModule.kt',
         'GhTunnelModule.kt',
@@ -123,6 +198,20 @@ module.exports = function withTermuxPermission(config) {
       ]) {
         fs.copyFileSync(path.join(srcDir, file), path.join(destDir, file));
       }
+
+      const jniSrcDir = path.join(srcDir, 'jni');
+      const jniDestDir = path.join(
+        cfg.modRequest.platformProjectRoot,
+        'app',
+        'src',
+        'main',
+        'jni'
+      );
+      fs.mkdirSync(jniDestDir, { recursive: true });
+      for (const file of ['termux.c', 'CMakeLists.txt']) {
+        fs.copyFileSync(path.join(jniSrcDir, file), path.join(jniDestDir, file));
+      }
+
       return cfg;
     },
   ]);

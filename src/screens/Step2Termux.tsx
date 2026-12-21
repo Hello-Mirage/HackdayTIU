@@ -2,6 +2,10 @@ import { Ionicons } from '@expo/vector-icons';
 import React, { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { TERMUX_ONE_LINER } from '../data/catalog';
+import {
+  type EmbeddedBootstrapProgress,
+  type EmbeddedTermuxStatus,
+} from '../services/embeddedTermux';
 import { GhEmbeddedStatus } from '../services/ghEmbedded';
 import {
   copyCommand,
@@ -16,6 +20,8 @@ interface Step2TermuxProps {
   githubUser: string | null;
   demoMode: boolean;
   ghStatus: GhEmbeddedStatus;
+  embeddedStatus: EmbeddedTermuxStatus;
+  bootstrapProgress: EmbeddedBootstrapProgress | null;
   bridgeStatus: TermuxBridgeStatus;
   paired: boolean;
   connecting: boolean;
@@ -23,7 +29,8 @@ interface Step2TermuxProps {
   onConnectGitHub: () => void;
   onRequestPermission: () => void;
   onConnectTermux: () => void;
-  onOpenBuiltInTerminal: (mode: 'web' | 'ssh') => void;
+  onBootstrapEmbedded: () => void;
+  onOpenBuiltInTerminal: (mode: 'termux' | 'web' | 'ssh') => void;
   onStartEmbeddedTunnel: () => void;
   onCopyToast: (msg: string) => void;
 }
@@ -71,6 +78,8 @@ export function Step2Termux({
   githubUser,
   demoMode,
   ghStatus,
+  embeddedStatus,
+  bootstrapProgress,
   bridgeStatus,
   paired,
   connecting,
@@ -78,6 +87,7 @@ export function Step2Termux({
   onConnectGitHub,
   onRequestPermission,
   onConnectTermux,
+  onBootstrapEmbedded,
   onOpenBuiltInTerminal,
   onStartEmbeddedTunnel,
   onCopyToast,
@@ -88,9 +98,11 @@ export function Step2Termux({
   const sshCmd = `gh cs ssh -c ${codespace?.name || csName} -- -o ServerAliveInterval=30`;
 
   const ghReady = !demoMode && Boolean(githubUser);
+  const embeddedAvailable = embeddedStatus.available;
+  const embeddedReady = embeddedAvailable && embeddedStatus.bootstrapped;
   const termuxInstalled = bridgeStatus.installed;
   const permGranted = bridgeStatus.hasPermission;
-  const allReady = ghReady && termuxInstalled && permGranted;
+  const allReady = embeddedAvailable ? ghReady && embeddedReady : ghReady && termuxInstalled && permGranted;
 
   const toggle = (key: 'pkg' | 'ssh' | 'builtin') => {
     setOpenKey((prev) => (prev === key ? null : key));
@@ -104,10 +116,19 @@ export function Step2Termux({
   return (
     <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
       <Text style={styles.count}>Step 2 of 4</Text>
-      <Text style={styles.h1}>Connect Termux</Text>
+      <Text style={styles.h1}>Built-in Termux</Text>
       <Text style={styles.lead}>
-        CodeServer sends setup, sign-in, and prompts straight into Termux for{' '}
-        <Text style={styles.bold}>{csName}</Text> — or open the Codespace web IDE directly.
+        {embeddedAvailable ? (
+          <>
+            Real Termux runs <Text style={styles.bold}>inside this app</Text> — zero external
+            Termux install needed to connect to <Text style={styles.bold}>{csName}</Text>.
+          </>
+        ) : (
+          <>
+            CodeServer wraps a real embedded Termux runtime for{' '}
+            <Text style={styles.bold}>{csName}</Text> — or open the Codespace web IDE directly.
+          </>
+        )}
       </Text>
 
       <View style={styles.card}>
@@ -115,19 +136,36 @@ export function Step2Termux({
           <View style={[styles.statusDot, (allReady || paired) && styles.statusDotOk]} />
           <View style={{ flex: 1 }}>
             <Text style={styles.statusTitle}>
-              {allReady
-                ? 'Ready to auto-run in Termux'
+              {embeddedAvailable
+                ? embeddedReady
+                  ? 'Embedded Termux ready'
+                  : embeddedStatus.bootstrapping
+                  ? 'Setting up embedded Termux…'
+                  : 'Embedded Termux bundled'
                 : bridgeStatus.nativeBridge
-                ? 'Finish 1-time setup'
-                : 'Preview mode (no native bridge)'}
+                ? 'External Termux fallback'
+                : 'Preview mode (no native PTY)'}
             </Text>
             <Text style={styles.statusDesc}>
-              {allReady
-                ? 'Your GitHub token is passed automatically — no second login needed.'
-                : 'Fix the items below once so CodeServer can put commands directly into Termux.'}
+              {embeddedAvailable
+                ? embeddedReady
+                  ? `Running natively inside ${embeddedStatus.packageName} (${embeddedStatus.arch || 'arm64'}).`
+                  : 'Tap below to extract the bundled Termux rootfs once inside the app.'
+                : 'Install the compiled Android APK to run Termux directly inside CodeServer.'}
             </Text>
           </View>
         </View>
+
+        {bootstrapProgress && !bootstrapProgress.done && bootstrapProgress.percent > 0 ? (
+          <View style={styles.progressWrap}>
+            <View style={styles.progressTrack}>
+              <View style={[styles.progressFill, { width: `${bootstrapProgress.percent}%` }]} />
+            </View>
+            <Text style={styles.progressText}>
+              {bootstrapProgress.stage} ({bootstrapProgress.percent}%)
+            </Text>
+          </View>
+        ) : null}
 
         <View style={styles.checks}>
           <CheckRow
@@ -137,38 +175,62 @@ export function Step2Termux({
             actionLabel={ghReady ? undefined : 'Connect'}
             onAction={ghReady ? undefined : onConnectGitHub}
           />
-          <CheckRow
-            ok={termuxInstalled}
-            title="Termux (F-Droid)"
-            sub={
-              termuxInstalled
-                ? bridgeStatus.versionName
-                  ? `Installed (v${bridgeStatus.versionName})`
-                  : 'Installed'
-                : 'Install the F-Droid build (Play Store version blocks commands)'
-            }
-            actionLabel={termuxInstalled ? 'Open' : 'Install'}
-            onAction={() => openTermuxOrInstall()}
-          />
-          <CheckRow
-            ok={permGranted}
-            title="Run commands permission"
-            sub={
-              permGranted
-                ? 'CodeServer can send scripts straight into Termux'
-                : bridgeStatus.installed
-                ? 'Allow CodeServer to type & run commands in Termux'
-                : 'Available after installing Termux'
-            }
-            actionLabel={permGranted || !bridgeStatus.installed ? undefined : 'Allow'}
-            onAction={permGranted || !bridgeStatus.installed ? undefined : onRequestPermission}
-          />
+          {embeddedAvailable ? (
+            <CheckRow
+              ok={embeddedReady}
+              title="Embedded Termux runtime"
+              sub={
+                embeddedReady
+                  ? `Bootstrapped (API target ${embeddedStatus.targetSdk || 28}, ${embeddedStatus.arch || 'arm64'})`
+                  : embeddedStatus.error
+                  ? embeddedStatus.error
+                  : 'Bundled libtermux.so + bootstrap-aarch64.zip'
+              }
+              actionLabel={embeddedReady ? 'Shell' : embeddedStatus.bootstrapping ? '…' : 'Set up'}
+              onAction={
+                embeddedReady
+                  ? () => onOpenBuiltInTerminal('termux')
+                  : onBootstrapEmbedded
+              }
+            />
+          ) : (
+            <>
+              <CheckRow
+                ok={termuxInstalled}
+                title="External Termux (fallback)"
+                sub={
+                  termuxInstalled
+                    ? bridgeStatus.versionName
+                      ? `Installed (v${bridgeStatus.versionName})`
+                      : 'Installed'
+                    : 'Not needed in the embedded Termux APK build'
+                }
+                actionLabel={termuxInstalled ? 'Open' : 'Install'}
+                onAction={() => openTermuxOrInstall()}
+              />
+              <CheckRow
+                ok={permGranted}
+                title="Run commands permission"
+                sub={
+                  permGranted
+                    ? 'External Termux bridge permitted'
+                    : bridgeStatus.installed
+                    ? 'Allow CodeServer to send commands to external Termux'
+                    : 'Optional fallback only'
+                }
+                actionLabel={permGranted || !bridgeStatus.installed ? undefined : 'Allow'}
+                onAction={permGranted || !bridgeStatus.installed ? undefined : onRequestPermission}
+              />
+            </>
+          )}
         </View>
 
         <View style={styles.directBtns}>
           <Pressable
             onPress={() => {
-              if (bridgeStatus.installed && !permGranted) {
+              if (embeddedAvailable) {
+                onConnectTermux();
+              } else if (bridgeStatus.installed && !permGranted) {
                 onRequestPermission();
               } else {
                 onConnectTermux();
@@ -176,10 +238,14 @@ export function Step2Termux({
             }}
             style={({ pressed }) => [styles.priBtn, pressed && { opacity: 0.88 }]}
           >
-            <Ionicons name="flash-outline" size={17} color={COLORS.accentInk} />
+            <Ionicons name="terminal-outline" size={17} color={COLORS.accentInk} />
             <Text style={styles.priBtnText} numberOfLines={1}>
               {connecting
                 ? 'Starting…'
+                : embeddedAvailable
+                ? embeddedReady
+                  ? 'Open Termux & connect'
+                  : 'Bootstrap & connect'
                 : bridgeStatus.installed && !permGranted
                 ? 'Allow Termux'
                 : 'Set up & connect Termux'}
@@ -195,7 +261,7 @@ export function Step2Termux({
           </Pressable>
         </View>
 
-        {!permGranted && bridgeStatus.installed ? (
+        {!embeddedAvailable && !permGranted && bridgeStatus.installed ? (
           <Pressable onPress={() => openAppSettings()} style={styles.inlineLink}>
             <Text style={styles.inlineLinkText}>
               Permission popup didn&apos;t show? Open App settings ↗
@@ -396,6 +462,25 @@ const styles = StyleSheet.create({
     fontSize: 13.5,
     lineHeight: 19,
     marginTop: 2,
+  },
+  progressWrap: {
+    gap: 6,
+  },
+  progressTrack: {
+    height: 6,
+    borderRadius: 99,
+    backgroundColor: COLORS.bg,
+    overflow: 'hidden',
+  },
+  progressFill: {
+    height: 6,
+    borderRadius: 99,
+    backgroundColor: COLORS.accent,
+  },
+  progressText: {
+    color: COLORS.muted,
+    fontFamily: FONTS.mono,
+    fontSize: 11.5,
   },
   checks: {
     borderTopWidth: 1,

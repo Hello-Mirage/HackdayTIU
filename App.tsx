@@ -43,6 +43,15 @@ import {
   saveSettings,
 } from './src/services/storage';
 import {
+  bootstrapEmbeddedTermux,
+  DEFAULT_EMBEDDED_STATUS,
+  type EmbeddedBootstrapProgress,
+  type EmbeddedTermuxStatus,
+  getEmbeddedTermuxStatus,
+  runEmbeddedHeadless,
+  subscribeEmbeddedTermux,
+} from './src/services/embeddedTermux';
+import {
   getGhEmbeddedStatus,
   startEmbeddedGhTunnel,
   subscribeGhTunnel,
@@ -99,6 +108,12 @@ function CodeServerApp() {
     path: '',
     tunnelRunning: false,
   });
+  const [embeddedStatus, setEmbeddedStatus] = useState<EmbeddedTermuxStatus>(
+    DEFAULT_EMBEDDED_STATUS
+  );
+  const [bootstrapProgress, setBootstrapProgress] = useState<EmbeddedBootstrapProgress | null>(
+    null
+  );
 
   const [loading, setLoading] = useState(false);
   const [launchingRepoId, setLaunchingRepoId] = useState<string | null>(null);
@@ -114,7 +129,7 @@ function CodeServerApp() {
   const [createRepoVisible, setCreateRepoVisible] = useState(false);
   const [voiceModalVisible, setVoiceModalVisible] = useState(false);
   const [termModalVisible, setTermModalVisible] = useState(false);
-  const [termMode, setTermMode] = useState<'web' | 'ssh'>('web');
+  const [termMode, setTermMode] = useState<'termux' | 'web' | 'ssh'>('termux');
   const [termPendingCmd, setTermPendingCmd] = useState<string | null>(null);
   const [signInAgent, setSignInAgent] = useState<AgentId | null>(null);
 
@@ -151,19 +166,21 @@ function CodeServerApp() {
   useEffect(() => {
     let mounted = true;
     (async () => {
-      const [loadedSettings, loadedHistory, status, bundledGh] = await Promise.all([
+      const [loadedSettings, loadedHistory, status, bundledGh, embedded] = await Promise.all([
         loadSettings(),
         loadPromptHistory(),
         getTermuxBridgeStatus(),
         getGhEmbeddedStatus(),
+        getEmbeddedTermuxStatus(),
       ]);
       if (!mounted) return;
       setSettings(loadedSettings);
       setMaxReachedStep(loadedSettings.currentStep);
-      setPaired(loadedSettings.termuxConnected);
+      setPaired(loadedSettings.termuxConnected || embedded.bootstrapped);
       setHistory(loadedHistory);
       setBridgeStatus(status);
       setGhStatus(bundledGh);
+      setEmbeddedStatus(embedded);
 
       if (!loadedSettings.demoMode && loadedSettings.githubToken) {
         try {
@@ -197,6 +214,7 @@ function CodeServerApp() {
       if (state === 'active') {
         getTermuxBridgeStatus().then(setBridgeStatus).catch(() => {});
         getGhEmbeddedStatus().then(setGhStatus).catch(() => {});
+        getEmbeddedTermuxStatus().then(setEmbeddedStatus).catch(() => {});
       }
     });
     return () => sub.remove();
@@ -257,9 +275,18 @@ function CodeServerApp() {
         setLiveOutput((prev) => (prev ? `${prev}\n[gh] ${line}` : `[gh] ${line}`).slice(-1600));
       },
     });
+    const unsubEmbedded = subscribeEmbeddedTermux({
+      onBootstrap: (progress) => {
+        setBootstrapProgress(progress);
+        if (progress.done) {
+          getEmbeddedTermuxStatus().then(setEmbeddedStatus).catch(() => {});
+        }
+      },
+    });
     return () => {
       unsubscribe();
       unsubGh();
+      unsubEmbedded();
     };
   }, [showToast]);
 
@@ -319,12 +346,56 @@ function CodeServerApp() {
     ]
   );
 
+  const handleBootstrapEmbedded = async () => {
+    setConnecting(true);
+    setLiveOutput('[Termux] Bootstrapping embedded rootfs…');
+    try {
+      await bootstrapEmbeddedTermux();
+      const updated = await getEmbeddedTermuxStatus();
+      setEmbeddedStatus(updated);
+      setPaired(true);
+      updateSettings({ ...settings, termuxConnected: true });
+      setLiveOutput('[Termux] Embedded Termux is ready inside CodeServer.');
+      showToast('Embedded Termux ready');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Bootstrap failed.';
+      setLiveOutput(`[Termux error] ${msg}`);
+      showToast(msg);
+    } finally {
+      setConnecting(false);
+    }
+  };
+
   const handleConnectTermux = async () => {
     const csName = selectedCodespace?.name || '';
     const isDemo = settings.demoMode || Boolean(selectedCodespace?.isDemo);
+    const cmd = buildConnectTermuxCommand(csName, getTermuxKeys(), isDemo);
+
+    // Prefer real embedded Termux running directly inside this app
+    if (embeddedStatus.available) {
+      setConnecting(true);
+      try {
+        await bootstrapEmbeddedTermux();
+        const updated = await getEmbeddedTermuxStatus();
+        setEmbeddedStatus(updated);
+        setPaired(true);
+        updateSettings({ ...settings, termuxConnected: true });
+        setTermPendingCmd(cmd);
+        setTermMode('termux');
+        setTermModalVisible(true);
+        showToast('Opened embedded Termux');
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Could not start embedded Termux.';
+        setLiveOutput(`[Termux error] ${msg}`);
+        showToast(msg);
+      } finally {
+        setConnecting(false);
+      }
+      return;
+    }
+
     setConnecting(true);
     try {
-      const cmd = buildConnectTermuxCommand(csName, getTermuxKeys(), isDemo);
       const result = await dispatchCommandToTermux(cmd, false);
       if (result.dispatched) {
         setPaired(true);
@@ -340,6 +411,17 @@ function CodeServerApp() {
 
   const handleRefreshShellOutput = async () => {
     setShellRunning(true);
+    if (embeddedStatus.available && embeddedStatus.bootstrapped) {
+      try {
+        const res = await runEmbeddedHeadless(buildCapturePaneCommand(), { timeoutMs: 15000 });
+        setLiveOutput((res.stdout || res.stderr || `(exit ${res.exitCode})`).trim());
+      } catch (err) {
+        setLiveOutput(err instanceof Error ? err.message : 'Failed to capture tmux output.');
+      } finally {
+        setShellRunning(false);
+      }
+      return;
+    }
     const result = await dispatchCommandToTermux(buildCapturePaneCommand(), true);
     if (!result.dispatched) {
       setShellRunning(false);
@@ -572,6 +654,24 @@ function CodeServerApp() {
       const cmd = settings.installAllAgents
         ? buildInstallAllAgentsCommand(csName, envKeys, isDemo)
         : buildInstallAndOpenAgentCommand(settings.selectedAgent, csName, envKeys, isDemo);
+
+      if (embeddedStatus.available) {
+        setTermPendingCmd(cmd);
+        setTermMode('termux');
+        setTermModalVisible(true);
+        updateSettings({
+          ...settings,
+          currentStep: 4,
+          installedAgents: settings.installAllAgents
+            ? { antigravity: true, claude: true, codex: true }
+            : { ...settings.installedAgents, [settings.selectedAgent]: true },
+        });
+        setMaxReachedStep(4);
+        animateStep();
+        showToast('Running install inside embedded Termux');
+        return;
+      }
+
       // Use interactive foreground Termux so users can complete agent sign-in & watch install
       const result = await dispatchCommandToTermux(cmd, false);
       if (!result.dispatched) {
@@ -606,6 +706,30 @@ function CodeServerApp() {
     const agentId: AgentId = settings.selectedAgent;
     const envKeys = getTermuxKeys();
     const cmd = buildRelayPromptCommand(agentId, clean, csName, envKeys, isDemo);
+
+    if (embeddedStatus.available) {
+      setTermPendingCmd(cmd);
+      setTermMode('termux');
+      setTermModalVisible(true);
+      const entry: PromptHistoryItem = {
+        id: `${Date.now()}`,
+        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        agentId,
+        prompt: clean,
+        command: cmd,
+        dispatched: true,
+        statusLabel: 'Embedded',
+      };
+      setHistory((prev) => {
+        const next = [entry, ...prev].slice(0, 30);
+        savePromptHistory(next);
+        return next;
+      });
+      setPrompt('');
+      showToast('Sent to embedded Termux shell');
+      return;
+    }
+
     // Attach Termux so user sees live agent output & can approve edits directly
     const result = await dispatchCommandToTermux(cmd, false);
 
@@ -666,7 +790,7 @@ function CodeServerApp() {
         demoMode={settings.demoMode}
         onOpenVoiceSettings={() => setVoiceModalVisible(true)}
         onOpenTerminal={() => {
-          setTermMode('web');
+          setTermMode(embeddedStatus.available ? 'termux' : 'web');
           setTermModalVisible(true);
         }}
       />
@@ -700,6 +824,8 @@ function CodeServerApp() {
             githubUser={githubUser}
             demoMode={settings.demoMode}
             ghStatus={ghStatus}
+            embeddedStatus={embeddedStatus}
+            bootstrapProgress={bootstrapProgress}
             bridgeStatus={bridgeStatus}
             paired={paired}
             connecting={connecting}
@@ -707,6 +833,7 @@ function CodeServerApp() {
             onConnectGitHub={() => setGhModalVisible(true)}
             onRequestPermission={handleRequestTermuxPermission}
             onConnectTermux={handleConnectTermux}
+            onBootstrapEmbedded={handleBootstrapEmbedded}
             onStartEmbeddedTunnel={handleStartEmbeddedTunnel}
             onOpenBuiltInTerminal={(m) => {
               setTermMode(m);
@@ -749,6 +876,13 @@ function CodeServerApp() {
               const csName = selectedCodespace?.name || '';
               const isDemo = settings.demoMode || Boolean(selectedCodespace?.isDemo);
               const cmd = buildAttachSessionCommand(csName, getTermuxKeys(), isDemo);
+              if (embeddedStatus.available) {
+                setTermPendingCmd(cmd);
+                setTermMode('termux');
+                setTermModalVisible(true);
+                showToast('Opening embedded Termux');
+                return;
+              }
               const result = await dispatchCommandToTermux(cmd, false);
               if (result.dispatched) {
                 showToast('Opening Termux session');
@@ -858,6 +992,13 @@ function CodeServerApp() {
             apiKeyOverride !== undefined ? { agentId: id, value: apiKeyOverride } : undefined
           );
           const cmd = buildAgentLoginCommand(id, csName, keys, isDemo);
+          if (embeddedStatus.available) {
+            setTermPendingCmd(cmd);
+            setTermMode('termux');
+            setTermModalVisible(true);
+            showToast(`Running ${AGENT_MAP[id].binary} sign-in in embedded Termux`);
+            return;
+          }
           const result = await dispatchCommandToTermux(cmd, false);
           if (result.dispatched) {
             showToast(`Sent ${AGENT_MAP[id].binary} sign-in to Termux`);
@@ -871,6 +1012,8 @@ function CodeServerApp() {
         visible={termModalVisible}
         initialMode={termMode}
         codespace={selectedCodespace}
+        embeddedStatus={embeddedStatus}
+        ghToken={settings.demoMode ? undefined : settings.githubToken}
         pendingCommand={termPendingCmd}
         onClearPendingCommand={() => setTermPendingCmd(null)}
         onClose={() => setTermModalVisible(false)}

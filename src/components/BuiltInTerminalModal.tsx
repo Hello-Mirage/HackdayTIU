@@ -21,13 +21,27 @@ import {
   sendDirectSsh,
   subscribeDirectSsh,
 } from '../services/directSsh';
+import {
+  bootstrapEmbeddedTermux,
+  type EmbeddedBootstrapProgress,
+  type EmbeddedTermuxStatus,
+  killEmbeddedSession,
+  resizeEmbeddedSession,
+  startEmbeddedSession,
+  subscribeEmbeddedTermux,
+  writeEmbeddedSession,
+} from '../services/embeddedTermux';
 import { COLORS, FONTS, RADIUS } from '../theme/tokens';
 import { Codespace } from '../types';
 
+export type TerminalModalMode = 'termux' | 'web' | 'ssh';
+
 interface BuiltInTerminalModalProps {
   visible: boolean;
-  initialMode?: 'web' | 'ssh';
+  initialMode?: TerminalModalMode;
   codespace: Codespace | null;
+  embeddedStatus?: EmbeddedTermuxStatus;
+  ghToken?: string;
   pendingCommand?: string | null;
   onClearPendingCommand?: () => void;
   onClose: () => void;
@@ -83,14 +97,16 @@ const XTERM_HTML = `<!doctype html>
 
 export function BuiltInTerminalModal({
   visible,
-  initialMode = 'web',
+  initialMode = 'termux',
   codespace,
+  embeddedStatus,
+  ghToken,
   pendingCommand,
   onClearPendingCommand,
   onClose,
   onToast,
 }: BuiltInTerminalModalProps) {
-  const [mode, setMode] = useState<'web' | 'ssh'>(initialMode);
+  const [mode, setMode] = useState<TerminalModalMode>(initialMode);
   const [host, setHost] = useState('127.0.0.1');
   const [port, setPort] = useState('8022');
   const [username, setUsername] = useState('u0_a');
@@ -104,7 +120,19 @@ export function BuiltInTerminalModal({
   const [ctrlOn, setCtrlOn] = useState(false);
   const [webUrl, setWebUrl] = useState(codespace?.webUrl || 'https://github.com/codespaces');
 
+  const [termuxSessionId, setTermuxSessionId] = useState<string | null>(null);
+  const [termuxStarting, setTermuxStarting] = useState(false);
+  const [termuxError, setTermuxError] = useState<string | null>(null);
+  const [termuxProgress, setTermuxProgress] = useState<EmbeddedBootstrapProgress | null>(null);
+  const [termuxCols, setTermuxCols] = useState(80);
+  const [termuxRows, setTermuxRows] = useState(24);
+  const termuxBufferRef = useRef<string>('');
+  const termuxWebReadyRef = useRef(false);
+
   const webRef = useRef<WebView<{}> | null>(null);
+  const termuxWebRef = useRef<WebView<{}> | null>(null);
+
+  const embeddedReady = Boolean(embeddedStatus?.available);
 
   useEffect(() => {
     setMode(initialMode);
@@ -115,6 +143,86 @@ export function BuiltInTerminalModal({
       setWebUrl(codespace.webUrl);
     }
   }, [codespace?.webUrl]);
+
+  // Subscribe to Embedded Termux PTY output, exit, and bootstrap progress
+  useEffect(() => {
+    if (!visible) return;
+    const unsub = subscribeEmbeddedTermux({
+      onBootstrap: (progress) => {
+        setTermuxProgress(progress);
+      },
+      onData: (sid, chunk) => {
+        if (termuxSessionId && sid !== termuxSessionId) return;
+        if (termuxWebReadyRef.current && termuxWebRef.current) {
+          termuxWebRef.current.injectJavaScript(
+            `window.__write && window.__write(${JSON.stringify(chunk)}); true;`
+          );
+        } else {
+          termuxBufferRef.current = `${termuxBufferRef.current}${chunk}`.slice(-32000);
+        }
+      },
+      onExit: (sid, exitCode) => {
+        if (termuxSessionId && sid !== termuxSessionId) return;
+        setTermuxSessionId(null);
+        termuxWebRef.current?.injectJavaScript(
+          `window.__write && window.__write("\\r\\n\\x1b[33m[Termux exited: ${exitCode}]\\x1b[0m\\r\\n"); true;`
+        );
+      },
+    });
+    return unsub;
+  }, [visible, termuxSessionId]);
+
+  const handleStartEmbeddedTermux = async (cmdOverride?: string | null) => {
+    if (!embeddedReady) {
+      setTermuxError(
+        'Embedded Termux runs inside the compiled Android APK (package com.termux with bootstrap-aarch64.zip).'
+      );
+      return;
+    }
+    setTermuxError(null);
+    setTermuxStarting(true);
+    try {
+      await bootstrapEmbeddedTermux();
+      if (termuxSessionId) {
+        await killEmbeddedSession(termuxSessionId);
+        setTermuxSessionId(null);
+      }
+      termuxBufferRef.current = '';
+      const env: Record<string, string> = {};
+      if (ghToken?.trim()) {
+        env.GH_TOKEN = ghToken.trim();
+      }
+      const res = await startEmbeddedSession({
+        command: cmdOverride ?? null,
+        cols: termuxCols,
+        rows: termuxRows,
+        env,
+      });
+      setTermuxSessionId(res.sessionId);
+    } catch (err) {
+      setTermuxError(err instanceof Error ? err.message : 'Failed to start embedded Termux.');
+    } finally {
+      setTermuxStarting(false);
+    }
+  };
+
+  // Auto-start embedded Termux when modal opens on the Termux tab
+  useEffect(() => {
+    if (!visible || mode !== 'termux' || !embeddedReady) return;
+    if (termuxSessionId || termuxStarting) return;
+    handleStartEmbeddedTermux(pendingCommand || null);
+    if (pendingCommand) {
+      onClearPendingCommand?.();
+    }
+  }, [visible, mode, embeddedReady]);
+
+  // If a pendingCommand arrives while Termux session is already alive, run it right inside
+  useEffect(() => {
+    if (visible && mode === 'termux' && termuxSessionId && pendingCommand) {
+      writeEmbeddedSession(termuxSessionId, `${pendingCommand}\r`).catch(() => {});
+      onClearPendingCommand?.();
+    }
+  }, [visible, mode, termuxSessionId, pendingCommand, onClearPendingCommand]);
 
   useEffect(() => {
     if (!visible) return;
@@ -169,6 +277,10 @@ export function BuiltInTerminalModal({
   };
 
   const handleSendKey = (seq: string) => {
+    if (mode === 'termux' && termuxSessionId) {
+      writeEmbeddedSession(termuxSessionId, seq).catch(() => {});
+      return;
+    }
     if (!connected) return;
     sendDirectSsh(seq).catch(() => {});
   };
@@ -176,11 +288,57 @@ export function BuiltInTerminalModal({
   const handlePaste = async () => {
     const txt = await Clipboard.getStringAsync();
     if (!txt) return;
+    if (mode === 'termux' && termuxSessionId) {
+      writeEmbeddedSession(termuxSessionId, txt).catch(() => {});
+      onToast('Pasted into Termux');
+      return;
+    }
     if (connected) {
       sendDirectSsh(txt).catch(() => {});
       onToast('Pasted into shell');
     } else {
       onToast('Clipboard ready');
+    }
+  };
+
+  const handleTermuxWebMsg = (raw: string) => {
+    try {
+      const msg = JSON.parse(raw) as { type: string; data?: string; cols?: number; rows?: number };
+      if (msg.type === 'ready') {
+        termuxWebReadyRef.current = true;
+        if (msg.cols && msg.rows) {
+          setTermuxCols(msg.cols);
+          setTermuxRows(msg.rows);
+          if (termuxSessionId) {
+            resizeEmbeddedSession(termuxSessionId, msg.cols, msg.rows);
+          }
+        }
+        if (termuxBufferRef.current) {
+          const pending = termuxBufferRef.current;
+          termuxBufferRef.current = '';
+          termuxWebRef.current?.injectJavaScript(
+            `window.__write && window.__write(${JSON.stringify(pending)}); true;`
+          );
+        }
+      } else if (msg.type === 'input' && msg.data && termuxSessionId) {
+        let payload = msg.data;
+        if (ctrlOn && payload.length === 1) {
+          const code = payload.toUpperCase().charCodeAt(0);
+          if (code >= 64 && code <= 95) {
+            payload = String.fromCharCode(code - 64);
+          }
+          setCtrlOn(false);
+        }
+        writeEmbeddedSession(termuxSessionId, payload).catch(() => {});
+      } else if (msg.type === 'resize' && msg.cols && msg.rows) {
+        setTermuxCols(msg.cols);
+        setTermuxRows(msg.rows);
+        if (termuxSessionId) {
+          resizeEmbeddedSession(termuxSessionId, msg.cols, msg.rows);
+        }
+      }
+    } catch {
+      // ignore
     }
   };
 
@@ -211,12 +369,32 @@ export function BuiltInTerminalModal({
         {/* Top bar */}
         <View style={styles.top}>
           <View style={styles.topLeft}>
-            <View style={[styles.dot, connected && { backgroundColor: COLORS.ok }]} />
+            <View
+              style={[
+                styles.dot,
+                ((mode === 'termux' && Boolean(termuxSessionId)) ||
+                  (mode === 'ssh' && connected)) && { backgroundColor: COLORS.ok },
+              ]}
+            />
             <Text style={styles.title} numberOfLines={1}>
               {codespace?.displayName || 'Built-in Terminal'}
             </Text>
           </View>
           <View style={styles.topActions}>
+            {mode === 'termux' && termuxSessionId ? (
+              <Pressable
+                onPress={() => {
+                  killEmbeddedSession(termuxSessionId).then(() => {
+                    setTermuxSessionId(null);
+                    handleStartEmbeddedTermux(null);
+                  });
+                }}
+                style={styles.iconBtn}
+                accessibilityLabel="Restart Termux session"
+              >
+                <Ionicons name="refresh" size={17} color={COLORS.text} />
+              </Pressable>
+            ) : null}
             {connected && mode === 'ssh' ? (
               <Pressable
                 onPress={() => disconnectDirectSsh()}
@@ -236,11 +414,19 @@ export function BuiltInTerminalModal({
         <View style={styles.segWrap}>
           <View style={styles.seg}>
             <Pressable
+              onPress={() => setMode('termux')}
+              style={[styles.segBtn, mode === 'termux' && styles.segOn]}
+            >
+              <Text style={[styles.segText, mode === 'termux' && styles.segTextOn]}>
+                Termux
+              </Text>
+            </Pressable>
+            <Pressable
               onPress={() => setMode('web')}
               style={[styles.segBtn, mode === 'web' && styles.segOn]}
             >
               <Text style={[styles.segText, mode === 'web' && styles.segTextOn]}>
-                Codespace IDE
+                Web IDE
               </Text>
             </Pressable>
             <Pressable
@@ -248,13 +434,142 @@ export function BuiltInTerminalModal({
               style={[styles.segBtn, mode === 'ssh' && styles.segOn]}
             >
               <Text style={[styles.segText, mode === 'ssh' && styles.segTextOn]}>
-                Direct SSH Shell
+                SSH
               </Text>
             </Pressable>
           </View>
         </View>
 
-        {mode === 'web' ? (
+        {mode === 'termux' ? (
+          embeddedReady ? (
+            <View style={{ flex: 1 }}>
+              {termuxStarting && !termuxSessionId ? (
+                <View style={styles.loading}>
+                  <ActivityIndicator size="large" color={COLORS.accent} />
+                  <Text style={styles.loadingText}>
+                    {termuxProgress?.stage || 'Starting embedded Termux…'}
+                  </Text>
+                  {termuxProgress && termuxProgress.percent > 0 ? (
+                    <Text style={[styles.loadingText, { color: COLORS.accent, fontSize: 12 }]}>
+                      {termuxProgress.percent}%
+                    </Text>
+                  ) : null}
+                </View>
+              ) : termuxError && !termuxSessionId ? (
+                <View style={styles.sshForm}>
+                  <Text style={styles.formTitle}>Embedded Termux</Text>
+                  <Text style={styles.errText}>{termuxError}</Text>
+                  <Pressable
+                    onPress={() => handleStartEmbeddedTermux(null)}
+                    style={({ pressed }) => [styles.connectBtn, pressed && { opacity: 0.88 }]}
+                  >
+                    <Text style={styles.connectText}>Retry</Text>
+                  </Pressable>
+                </View>
+              ) : (
+                <>
+                  <WebView
+                    ref={termuxWebRef}
+                    source={{ html: XTERM_HTML }}
+                    style={styles.webview}
+                    javaScriptEnabled
+                    onMessage={(e: { nativeEvent: { data: string } }) =>
+                      handleTermuxWebMsg(e.nativeEvent.data)
+                    }
+                  />
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={styles.keysBar}
+                    style={styles.keysWrap}
+                  >
+                    <Pressable onPress={() => handleSendKey('\x1b')} style={styles.keyBtn}>
+                      <Text style={styles.keyText}>ESC</Text>
+                    </Pressable>
+                    <Pressable
+                      onPress={() => setCtrlOn((v) => !v)}
+                      style={[styles.keyBtn, ctrlOn && styles.keyBtnOn]}
+                    >
+                      <Text style={[styles.keyText, ctrlOn && styles.keyTextOn]}>CTRL</Text>
+                    </Pressable>
+                    <Pressable onPress={() => handleSendKey('\t')} style={styles.keyBtn}>
+                      <Text style={styles.keyText}>TAB</Text>
+                    </Pressable>
+                    <Pressable onPress={() => handleSendKey('\x1b[A')} style={styles.keyBtn}>
+                      <Text style={styles.keyText}>↑</Text>
+                    </Pressable>
+                    <Pressable onPress={() => handleSendKey('\x1b[B')} style={styles.keyBtn}>
+                      <Text style={styles.keyText}>↓</Text>
+                    </Pressable>
+                    <Pressable onPress={() => handleSendKey('\x1b[D')} style={styles.keyBtn}>
+                      <Text style={styles.keyText}>←</Text>
+                    </Pressable>
+                    <Pressable onPress={() => handleSendKey('\x1b[C')} style={styles.keyBtn}>
+                      <Text style={styles.keyText}>→</Text>
+                    </Pressable>
+                    <Pressable onPress={() => handleSendKey('|')} style={styles.keyBtn}>
+                      <Text style={styles.keyText}>|</Text>
+                    </Pressable>
+                    <Pressable onPress={handlePaste} style={styles.keyBtn}>
+                      <Text style={styles.keyText}>PASTE</Text>
+                    </Pressable>
+                    <Pressable
+                      onPress={() =>
+                        handleSendKey('pkg update -y && pkg install -y openssh gh git curl jq tmux nodejs-lts\n')
+                      }
+                      style={styles.keyBtn}
+                    >
+                      <Text style={[styles.keyText, { color: COLORS.ok }]}>+ pkgs</Text>
+                    </Pressable>
+                    <Pressable
+                      onPress={() =>
+                        handleSendKey('curl -fsSL https://antigravity.google/cli/install.sh | bash\n')
+                      }
+                      style={styles.keyBtn}
+                    >
+                      <Text style={[styles.keyText, { color: COLORS.accent }]}>+ agy</Text>
+                    </Pressable>
+                    <Pressable
+                      onPress={() =>
+                        handleSendKey('curl -fsSL https://claude.ai/install.sh | bash\n')
+                      }
+                      style={styles.keyBtn}
+                    >
+                      <Text style={[styles.keyText, { color: COLORS.accent }]}>+ claude</Text>
+                    </Pressable>
+                    <Pressable
+                      onPress={() => handleSendKey('npm install -g @openai/codex\n')}
+                      style={styles.keyBtn}
+                    >
+                      <Text style={[styles.keyText, { color: COLORS.ok }]}>+ codex</Text>
+                    </Pressable>
+                  </ScrollView>
+                </>
+              )}
+            </View>
+          ) : (
+            <ScrollView contentContainerStyle={styles.sshForm}>
+              <Text style={styles.formTitle}>Embedded Termux</Text>
+              <Text style={styles.formSub}>
+                This build includes the embedded Termux PTY engine (`libtermux.so`) and Termux
+                bootstrap (`bootstrap-aarch64.zip`). Install the compiled Android release APK to
+                run a real local Termux shell right inside CodeServer.
+              </Text>
+              <View style={styles.warnBox}>
+                <Text style={styles.warnText}>
+                  Running in preview mode right now — switch to the Web IDE tab above to open your
+                  Codespace immediately.
+                </Text>
+              </View>
+              <Pressable
+                onPress={() => setMode('web')}
+                style={({ pressed }) => [styles.connectBtn, pressed && { opacity: 0.88 }]}
+              >
+                <Text style={styles.connectText}>Open Web IDE</Text>
+              </Pressable>
+            </ScrollView>
+          )
+        ) : mode === 'web' ? (
           <View style={{ flex: 1 }}>
             <View style={styles.urlBar}>
               <Ionicons name="lock-closed" size={13} color={COLORS.ok} />

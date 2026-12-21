@@ -8,6 +8,7 @@ import com.facebook.react.uimanager.ViewManager
 class TermuxBridgePackage : ReactPackage {
     override fun createNativeModules(reactContext: ReactApplicationContext): List<NativeModule> {
         return listOf(
+            EmbeddedTermuxModule(reactContext),
             TermuxBridgeModule(reactContext),
             DirectSshModule(reactContext),
             GhTunnelModule(reactContext)

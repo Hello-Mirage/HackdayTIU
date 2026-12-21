@@ -13,7 +13,7 @@
       "bundleIdentifier": "dev.hackdaytiu.codeserver"
     },
     "android": {
-      "package": "dev.hackdaytiu.codeserver",
+      "package": "com.termux",
       "backgroundColor": "#0e2425",
       "adaptiveIcon": {
         "backgroundColor": "#0e2425",
