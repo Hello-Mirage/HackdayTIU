@@ -238,6 +238,18 @@ export function BuiltInTerminalModal({
     return unsub;
   }, [visible]);
 
+  // Refit xterm.js cleanly when switching back to the Termux tab
+  useEffect(() => {
+    if (visible && mode === 'termux' && termuxWebReadyRef.current) {
+      const t = setTimeout(() => {
+        termuxWebRef.current?.injectJavaScript(
+          `window.dispatchEvent(new Event('resize')); true;`
+        );
+      }, 60);
+      return () => clearTimeout(t);
+    }
+  }, [visible, mode]);
+
   useEffect(() => {
     if (connected && pendingCommand && mode === 'ssh') {
       sendDirectSsh(`${pendingCommand}\n`).catch(() => {});
@@ -482,8 +494,9 @@ export function BuiltInTerminalModal({
           </View>
         </View>
 
-        {mode === 'termux' ? (
-          embeddedReady ? (
+        {/* Keep Termux WebView mounted (hidden when switching tabs) so switching to Web IDE or SSH never wipes the screen */}
+        <View style={{ flex: mode === 'termux' ? 1 : 0, display: mode === 'termux' ? 'flex' : 'none' }}>
+          {embeddedReady ? (
             <View style={{ flex: 1 }}>
               {termuxStarting && !termuxSessionId ? (
                 <View style={styles.loading}>
@@ -647,36 +660,39 @@ export function BuiltInTerminalModal({
                 <Text style={styles.connectText}>Open Web IDE</Text>
               </Pressable>
             </ScrollView>
-          )
-        ) : mode === 'web' ? (
-          <View style={{ flex: 1 }}>
-            <View style={styles.urlBar}>
-              <Ionicons name="lock-closed" size={13} color={COLORS.ok} />
-              <TextInput
-                value={webUrl}
-                onChangeText={setWebUrl}
-                autoCapitalize="none"
-                autoCorrect={false}
-                placeholder="https://github.com/codespaces or ttyd URL"
-                placeholderTextColor={COLORS.idle}
-                style={styles.urlInput}
-              />
-            </View>
-            <WebView
-              source={{ uri: webUrl }}
-              style={styles.webview}
-              javaScriptEnabled
-              domStorageEnabled
-              startInLoadingState
-              renderLoading={() => (
-                <View style={styles.loading}>
-                  <ActivityIndicator size="large" color={COLORS.accent} />
-                  <Text style={styles.loadingText}>Opening Codespace terminal…</Text>
-                </View>
-              )}
+          )}
+        </View>
+
+        {/* Keep Web IDE WebView mounted once visited so it doesn't reload on tab switch */}
+        <View style={{ flex: mode === 'web' ? 1 : 0, display: mode === 'web' ? 'flex' : 'none' }}>
+          <View style={styles.urlBar}>
+            <Ionicons name="lock-closed" size={13} color={COLORS.ok} />
+            <TextInput
+              value={webUrl}
+              onChangeText={setWebUrl}
+              autoCapitalize="none"
+              autoCorrect={false}
+              placeholder="https://github.com/codespaces or ttyd URL"
+              placeholderTextColor={COLORS.idle}
+              style={styles.urlInput}
             />
           </View>
-        ) : connected ? (
+          <WebView
+            source={{ uri: webUrl }}
+            style={styles.webview}
+            javaScriptEnabled
+            domStorageEnabled
+            startInLoadingState
+            renderLoading={() => (
+              <View style={styles.loading}>
+                <ActivityIndicator size="large" color={COLORS.accent} />
+                <Text style={styles.loadingText}>Opening Codespace terminal…</Text>
+              </View>
+            )}
+          />
+        </View>
+
+        {mode === 'ssh' ? (connected ? (
           <View style={{ flex: 1 }}>
             <WebView
               ref={webRef}
@@ -844,7 +860,7 @@ export function BuiltInTerminalModal({
               )}
             </Pressable>
           </ScrollView>
-        )}
+        )) : null}
       </SafeAreaView>
 
       {/* Native selectable text sheet so Android long-press copy always works */}
