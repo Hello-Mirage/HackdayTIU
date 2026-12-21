@@ -44,7 +44,7 @@ export function StepHeader({
       <View style={styles.headerRow}>
         <View style={styles.brand}>
           <View style={styles.brandDot} />
-          <Text style={styles.brandText}>CodeServer</Text>
+          <Text style={styles.brandText}>SuperMux Code</Text>
         </View>
         <View style={styles.headerRight}>
           <Pressable

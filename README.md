@@ -1,4 +1,4 @@
-# CodeServer
+# SuperMux Code
 
 > **4-step mobile launcher: GitHub Codespace → Termux SSH Bridge → AI Agent → Live Prompt Relay.**
 
@@ -17,7 +17,7 @@ My laptop got stolen right around **HackdayTIU**, so I built this hackathon proj
 
 Many developers and students only have a phone, can't pay for cloud IDEs like Replit, and need a **free / mostly free cloud coding platform**. **GitHub Codespaces** gives you full Linux cloud machines — **but setting up SSH via Termux is painful**.
 
-**CodeServer** turns that entire setup into **4 clean taps**, and it was **coded using Antigravity CLI (`agy`)** right inside GitHub Codespaces on a phone.
+**SuperMux Code** turns that entire setup into **4 clean taps**, and it was **coded using Antigravity CLI (`agy`)** right inside GitHub Codespaces on a phone.
 
 ---
 
