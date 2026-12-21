@@ -67,6 +67,23 @@ jobs:
           curl -fSL "$BOOTSTRAP_URL" -o android/app/src/main/assets/bootstrap-aarch64.zip
           ls -lh android/app/src/main/assets/bootstrap-aarch64.zip
 
+      - name: Cross-compile libtermux.so (POSIX PTY) for Android arm64
+        run: |
+          mkdir -p android/app/src/main/jniLibs/arm64-v8a
+          NDK_DIR=$(ls -d "$ANDROID_HOME/ndk/"* 2>/dev/null | sort -V | tail -n 1)
+          if [ -z "$NDK_DIR" ] && [ -n "${ANDROID_NDK_ROOT:-}" ]; then NDK_DIR="$ANDROID_NDK_ROOT"; fi
+          echo "Using NDK: $NDK_DIR"
+          CC=$(find "$NDK_DIR/toolchains/llvm/prebuilt" -name "aarch64-linux-android28-clang" -o -name "aarch64-linux-android29-clang" | sort -V | head -n 1)
+          if [ -z "$CC" ]; then
+            echo "ERROR: Could not find aarch64-linux-android clang in $NDK_DIR"
+            exit 1
+          fi
+          echo "Using compiler: $CC"
+          "$CC" -shared -fPIC -O2 -Wall -Wl,-z,max-page-size=16384 \
+            plugins/termux-native/jni/termux.c \
+            -o "$GITHUB_WORKSPACE/android/app/src/main/jniLibs/arm64-v8a/libtermux.so"
+          ls -lh "$GITHUB_WORKSPACE/android/app/src/main/jniLibs/arm64-v8a/libtermux.so"
+
       - name: Cross-compile GitHub CLI (libgh.so) for Android arm64
         run: |
           mkdir -p android/app/src/main/jniLibs/arm64-v8a
@@ -89,6 +106,10 @@ jobs:
           mkdir -p release-assets
           cp android/app/build/outputs/apk/release/app-release.apk release-assets/CodeServer.apk
           ls -lh release-assets/CodeServer.apk
+          echo "Checking required native libraries inside APK..."
+          unzip -l release-assets/CodeServer.apk | grep -E "libappmodules\.so|libtermux\.so|libgh\.so|bootstrap-aarch64\.zip"
+          unzip -l release-assets/CodeServer.apk | grep -q "libappmodules.so" || (echo "ERROR: libappmodules.so missing!" && exit 1)
+          unzip -l release-assets/CodeServer.apk | grep -q "libtermux.so" || (echo "ERROR: libtermux.so missing!" && exit 1)
 
       - name: Upload APK workflow artifact
         uses: actions/upload-artifact@v4
