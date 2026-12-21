@@ -4,8 +4,8 @@
 
 **Live Link:** [https://hackdaytiu.terminalabs.workers.dev](https://hackdaytiu.terminalabs.workers.dev)
 
-[![Live Demo](https://img.shields.io/badge/Live%20Demo-hackdaytiu.terminalabs.workers.dev-F3B94D?style=for-the-badge)](https://hackdaytiu.terminalabs.workers.dev)
-[![Built at HackdayTIU](https://img.shields.io/badge/Built%20at-HackdayTIU-38BDF8?style=for-the-badge)](https://github.com/codespaces)
+[![Winner HackdayTIU](https://img.shields.io/badge/Winner-HackdayTIU-F3B94D?style=for-the-badge)](https://github.com/Hello-Mirage/HackdayTIU)
+[![Live Demo](https://img.shields.io/badge/Live%20Demo-hackdaytiu.terminalabs.workers.dev-38BDF8?style=for-the-badge)](https://hackdaytiu.terminalabs.workers.dev)
 [![Made on a Phone](https://img.shields.io/badge/Made%20on-A%20Phone-34D399?style=for-the-badge)](#the-story-literally-made-on-a-phone)
 [![Coded with Antigravity CLI](https://img.shields.io/badge/Coded%20with-Antigravity%20CLI%20(agy)-A78BFA?style=for-the-badge)](https://antigravity.google/cli)
 
