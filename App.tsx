@@ -131,6 +131,7 @@ function CodeServerApp() {
   const [termModalVisible, setTermModalVisible] = useState(false);
   const [termMode, setTermMode] = useState<'termux' | 'web' | 'ssh'>('termux');
   const [termPendingCmd, setTermPendingCmd] = useState<string | null>(null);
+  const [termuxLive, setTermuxLive] = useState(false);
   const [signInAgent, setSignInAgent] = useState<AgentId | null>(null);
 
   const [toastMsg, setToastMsg] = useState<string | null>(null);
@@ -808,6 +809,22 @@ function CodeServerApp() {
         }}
       />
 
+      {termuxLive || embeddedStatus.sessionCount > 0 ? (
+        <Pressable
+          onPress={() => {
+            setTermMode('termux');
+            setTermModalVisible(true);
+          }}
+          style={({ pressed }) => [styles.liveBar, pressed && { opacity: 0.85 }]}
+        >
+          <View style={styles.liveDot} />
+          <Text style={styles.liveText} numberOfLines={1}>
+            Live session{selectedCodespace ? ` · ${selectedCodespace.displayName}` : ''}
+          </Text>
+          <Text style={styles.liveOpen}>Open →</Text>
+        </Pressable>
+      ) : null}
+
       <Animated.View
         style={[
           styles.main,
@@ -945,6 +962,18 @@ function CodeServerApp() {
         </Pressable>
       </View>
 
+      <Pressable
+        onPress={() =>
+          Linking.openURL('https://github.com/Hello-Mirage/HackdayTIU/issues/new').catch(() => {})
+        }
+        style={({ pressed }) => [styles.feedbackRow, pressed && { opacity: 0.7 }]}
+        accessibilityRole="link"
+        accessibilityLabel="Report bug or feedback on GitHub Issues"
+      >
+        <Ionicons name="bug-outline" size={14} color={COLORS.idle} />
+        <Text style={styles.feedbackText}>Report bug or feedback</Text>
+      </Pressable>
+
       <ConnectGitHubModal
         visible={ghModalVisible}
         demoMode={settings.demoMode}
@@ -1030,6 +1059,7 @@ function CodeServerApp() {
         ghToken={settings.demoMode ? undefined : settings.githubToken}
         pendingCommand={termPendingCmd}
         onClearPendingCommand={() => setTermPendingCmd(null)}
+        onSessionStateChange={setTermuxLive}
         onClose={() => setTermModalVisible(false)}
         onToast={showToast}
       />
@@ -1074,7 +1104,50 @@ const styles = StyleSheet.create({
     gap: 10,
     paddingHorizontal: 22,
     paddingTop: 12,
-    paddingBottom: 18,
+    paddingBottom: 6,
+  },
+  liveBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 9,
+    marginHorizontal: 22,
+    marginTop: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: RADIUS.chip,
+    backgroundColor: 'rgba(134, 217, 164, 0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(134, 217, 164, 0.35)',
+  },
+  liveDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 99,
+    backgroundColor: COLORS.ok,
+  },
+  liveText: {
+    flex: 1,
+    color: COLORS.text,
+    fontFamily: FONTS.bodySemi,
+    fontSize: 13.5,
+  },
+  liveOpen: {
+    color: COLORS.ok,
+    fontFamily: FONTS.bodySemi,
+    fontSize: 13,
+  },
+  feedbackRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingTop: 4,
+    paddingBottom: 14,
+  },
+  feedbackText: {
+    color: COLORS.idle,
+    fontFamily: FONTS.bodyMedium,
+    fontSize: 12.5,
   },
   backBtn: {
     width: 56,

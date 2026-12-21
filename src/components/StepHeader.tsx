@@ -1,8 +1,7 @@
-import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { COLORS, FONTS, RADIUS } from '../theme/tokens';
+import { COLORS, FONTS } from '../theme/tokens';
 import { FlowStep } from '../types';
 
 interface StepHeaderProps {
@@ -25,9 +24,6 @@ export function StepHeader({
   currentStep,
   maxReachedStep,
   onSelectStep,
-  demoMode,
-  onOpenVoiceSettings,
-  onOpenTerminal,
 }: StepHeaderProps) {
   const handleTap = async (step: FlowStep) => {
     if (step > maxReachedStep) return;
@@ -42,31 +38,8 @@ export function StepHeader({
   return (
     <View style={styles.wrap}>
       <View style={styles.headerRow}>
-        <View style={styles.brand}>
-          <View style={styles.brandDot} />
-          <Text style={styles.brandText}>SuperMux Code</Text>
-        </View>
-        <View style={styles.headerRight}>
-          <Pressable
-            onPress={onOpenTerminal}
-            accessibilityLabel="Open built-in terminal"
-            style={({ pressed }) => [styles.settingsBtn, pressed && { opacity: 0.75 }]}
-          >
-            <Ionicons name="terminal-outline" size={15} color={COLORS.accent} />
-          </Pressable>
-          <Pressable
-            onPress={onOpenVoiceSettings}
-            accessibilityLabel="Voice settings"
-            style={({ pressed }) => [styles.settingsBtn, pressed && { opacity: 0.75 }]}
-          >
-            <Ionicons name="mic-outline" size={16} color={COLORS.muted} />
-          </Pressable>
-          <View style={[styles.tag, !demoMode && styles.tagLive]}>
-            <Text style={[styles.tagText, !demoMode && styles.tagTextLive]}>
-              {demoMode ? 'Demo' : 'Live'}
-            </Text>
-          </View>
-        </View>
+        <Text style={styles.brandText}>SuperMux Code</Text>
+        <Text style={styles.betaText}>Beta</Text>
       </View>
 
       <View style={styles.nav}>
@@ -115,55 +88,17 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
   },
-  brand: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  brandDot: {
-    width: 10,
-    height: 10,
-    borderRadius: 99,
-    backgroundColor: COLORS.accent,
-  },
   brandText: {
     color: COLORS.text,
     fontFamily: FONTS.headBold,
     fontSize: 20,
     letterSpacing: -0.3,
   },
-  headerRight: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  settingsBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: RADIUS.copy,
-    borderWidth: 1,
-    borderColor: COLORS.line,
-    backgroundColor: COLORS.panel,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  tag: {
-    borderWidth: 1,
-    borderColor: COLORS.tagBorder,
-    borderRadius: RADIUS.tag,
-    paddingHorizontal: 9,
-    paddingVertical: 3,
-  },
-  tagLive: {
-    borderColor: 'rgba(134, 217, 164, 0.45)',
-  },
-  tagText: {
+  betaText: {
     color: COLORS.accent,
     fontFamily: FONTS.bodyMedium,
-    fontSize: 12,
-  },
-  tagTextLive: {
-    color: COLORS.ok,
+    fontSize: 13,
+    letterSpacing: 0.2,
   },
   nav: {
     flexDirection: 'row',

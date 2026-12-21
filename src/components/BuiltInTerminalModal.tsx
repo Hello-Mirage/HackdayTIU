@@ -65,6 +65,7 @@ interface BuiltInTerminalModalProps {
   ghToken?: string;
   pendingCommand?: string | null;
   onClearPendingCommand?: () => void;
+  onSessionStateChange?: (live: boolean) => void;
   onClose: () => void;
   onToast: (msg: string) => void;
 }
@@ -77,6 +78,7 @@ export function BuiltInTerminalModal({
   ghToken,
   pendingCommand,
   onClearPendingCommand,
+  onSessionStateChange,
   onClose,
   onToast,
 }: BuiltInTerminalModalProps) {
@@ -114,6 +116,10 @@ export function BuiltInTerminalModal({
   useEffect(() => {
     setMode(initialMode);
   }, [initialMode, visible]);
+
+  useEffect(() => {
+    onSessionStateChange?.(Boolean(termuxSessionId) || connected);
+  }, [termuxSessionId, connected, onSessionStateChange]);
 
   useEffect(() => {
     if (codespace?.webUrl) {
