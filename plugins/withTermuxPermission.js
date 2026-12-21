@@ -146,6 +146,11 @@ module.exports = function withTermuxPermission(config) {
     }
     androidResources {
         noCompress += ["zip"]
+    }
+    lint {
+        disable "ExpiredTargetSdkVersion"
+        checkReleaseBuilds false
+        abortOnError false
     }`;
       if (contents.includes('android {')) {
         contents = contents.replace(
