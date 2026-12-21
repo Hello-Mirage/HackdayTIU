@@ -6,8 +6,8 @@ const HISTORY_KEY = '@codeserver/prompt_history_v2';
 
 export const DEFAULT_SETTINGS: AppSettings = {
   githubToken: '',
-  demoMode: true,
-  selectedCodespaceName: 'urban-space-hackday-9x7q',
+  demoMode: false,
+  selectedCodespaceName: '',
   termuxConnected: false,
   selectedAgent: 'antigravity',
   installAllAgents: false,

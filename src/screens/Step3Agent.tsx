@@ -31,7 +31,7 @@ export function Step3Agent({
       <Text style={styles.count}>Step 3 of 4</Text>
       <Text style={styles.h1}>Pick your agent</Text>
       <Text style={styles.lead}>
-        Installs automatically inside <Text style={styles.bold}>{csName}</Text> when you connect.
+        Downloads inside <Text style={styles.bold}>{csName}</Text> and takes you straight to sign in.
       </Text>
 
       <View style={styles.list}>

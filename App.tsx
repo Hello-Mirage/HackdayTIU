@@ -94,8 +94,8 @@ function CodeServerApp() {
 
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
   const [maxReachedStep, setMaxReachedStep] = useState<FlowStep>(1);
-  const [codespaces, setCodespaces] = useState<Codespace[]>(DEMO_CODESPACES);
-  const [repos, setRepos] = useState<GitHubRepo[]>(DEMO_REPOS);
+  const [codespaces, setCodespaces] = useState<Codespace[]>([]);
+  const [repos, setRepos] = useState<GitHubRepo[]>([]);
   const [history, setHistory] = useState<PromptHistoryItem[]>([]);
   const [bridgeStatus, setBridgeStatus] = useState<TermuxBridgeStatus>({
     nativeBridge: false,
@@ -182,7 +182,7 @@ function CodeServerApp() {
       setGhStatus(bundledGh);
       setEmbeddedStatus(embedded);
 
-      if (!loadedSettings.demoMode && loadedSettings.githubToken) {
+      if (loadedSettings.githubToken) {
         try {
           setLoading(true);
           const [user, list, repoList] = await Promise.all([
@@ -194,6 +194,11 @@ function CodeServerApp() {
           setGithubUser(user);
           setCodespaces(list);
           setRepos(repoList);
+          if (list.length > 0 && !list.some((c) => c.name === loadedSettings.selectedCodespaceName)) {
+            const updated = { ...loadedSettings, demoMode: false, selectedCodespaceName: list[0].name };
+            setSettings(updated);
+            saveSettings(updated);
+          }
         } catch (err) {
           if (!mounted) return;
           setError(err instanceof Error ? err.message : 'GitHub sync failed.');
@@ -622,6 +627,10 @@ function CodeServerApp() {
     const step = settings.currentStep;
 
     if (step === 1) {
+      if (!githubUser) {
+        setGhModalVisible(true);
+        return;
+      }
       if (!selectedCodespace) {
         setCreateRepoVisible(true);
         return;
@@ -768,15 +777,19 @@ function CodeServerApp() {
   const csLabel = selectedCodespace?.displayName || 'Create a repo';
   const ctaLabel =
     settings.currentStep === 1
-      ? selectedCodespace
+      ? !githubUser
+        ? 'Connect to GitHub'
+        : selectedCodespace
         ? `Use ${csLabel}`
         : 'Create a new repo'
       : settings.currentStep === 2
-      ? 'Continue to agents'
+      ? embeddedStatus.available && !embeddedStatus.bootstrapped
+        ? 'Setting up Termux…'
+        : 'Continue to agents'
       : settings.currentStep === 3
       ? settings.installAllAgents
         ? 'Install all three'
-        : `Install and open ${AGENT_MAP[settings.selectedAgent].name}`
+        : `Install & sign in to ${AGENT_MAP[settings.selectedAgent].name}`
       : 'Send to agent';
 
   return (
@@ -834,6 +847,7 @@ function CodeServerApp() {
             onRequestPermission={handleRequestTermuxPermission}
             onConnectTermux={handleConnectTermux}
             onBootstrapEmbedded={handleBootstrapEmbedded}
+            onAutoAdvance={() => goToStep(3)}
             onStartEmbeddedTunnel={handleStartEmbeddedTunnel}
             onOpenBuiltInTerminal={(m) => {
               setTermMode(m);

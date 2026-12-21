@@ -1,17 +1,11 @@
 import { Ionicons } from '@expo/vector-icons';
-import React, { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { TERMUX_ONE_LINER } from '../data/catalog';
+import React, { useEffect, useRef } from 'react';
+import { Animated, Easing, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import {
   type EmbeddedBootstrapProgress,
   type EmbeddedTermuxStatus,
 } from '../services/embeddedTermux';
 import { GhEmbeddedStatus } from '../services/ghEmbedded';
-import {
-  copyCommand,
-  openAppSettings,
-  openTermuxOrInstall,
-} from '../services/termux';
 import { COLORS, FONTS, RADIUS } from '../theme/tokens';
 import { Codespace, TermuxBridgeStatus } from '../types';
 
@@ -30,543 +24,300 @@ interface Step2TermuxProps {
   onRequestPermission: () => void;
   onConnectTermux: () => void;
   onBootstrapEmbedded: () => void;
+  onAutoAdvance: () => void;
   onOpenBuiltInTerminal: (mode: 'termux' | 'web' | 'ssh') => void;
   onStartEmbeddedTunnel: () => void;
   onCopyToast: (msg: string) => void;
 }
 
-function SimpleRow({
-  ok,
-  title,
-  sub,
-  actionLabel,
-  onAction,
-}: {
-  ok: boolean;
-  title: string;
-  sub: string;
-  actionLabel?: string;
-  onAction?: () => void;
-}) {
-  return (
-    <View style={styles.row}>
-      <Ionicons
-        name={ok ? 'checkmark-circle' : 'ellipse-outline'}
-        size={20}
-        color={ok ? COLORS.ok : COLORS.accent}
-      />
-      <View style={{ flex: 1, minWidth: 0 }}>
-        <Text style={styles.rowTitle}>{title}</Text>
-        <Text style={styles.rowSub} numberOfLines={1}>
-          {sub}
-        </Text>
-      </View>
-      {actionLabel && onAction ? (
-        <Pressable
-          onPress={onAction}
-          style={({ pressed }) => [styles.miniBtn, pressed && { opacity: 0.78 }]}
-        >
-          <Text style={styles.miniBtnText}>{actionLabel}</Text>
-        </Pressable>
-      ) : null}
-    </View>
-  );
-}
-
 export function Step2Termux({
   codespace,
-  githubUser,
-  demoMode,
-  ghStatus,
   embeddedStatus,
   bootstrapProgress,
-  bridgeStatus,
-  paired,
   connecting,
-  liveOutput,
-  onConnectGitHub,
-  onRequestPermission,
-  onConnectTermux,
   onBootstrapEmbedded,
+  onAutoAdvance,
   onOpenBuiltInTerminal,
-  onStartEmbeddedTunnel,
-  onCopyToast,
 }: Step2TermuxProps) {
-  const [showAdvanced, setShowAdvanced] = useState(false);
-  const [openKey, setOpenKey] = useState<'pkg' | 'ssh' | 'builtin' | null>(null);
+  const pulse = useRef(new Animated.Value(0)).current;
+  const startedRef = useRef(false);
+  const advancedRef = useRef(false);
+
   const csName = codespace?.displayName || 'Codespace';
-  const sshCmd = `gh cs ssh -c ${codespace?.name || csName} -- -o ServerAliveInterval=30`;
-
-  const ghReady = !demoMode && Boolean(githubUser);
   const embeddedAvailable = embeddedStatus.available;
-  const embeddedReady = embeddedAvailable && embeddedStatus.bootstrapped;
-  const termuxInstalled = bridgeStatus.installed;
-  const permGranted = bridgeStatus.hasPermission;
-  const terminalReady = embeddedAvailable ? embeddedReady : termuxInstalled && permGranted;
-  const allReady = ghReady && terminalReady;
+  const isReady = embeddedAvailable && embeddedStatus.bootstrapped;
+  const isWorking =
+    connecting ||
+    embeddedStatus.bootstrapping ||
+    Boolean(bootstrapProgress && !bootstrapProgress.done && !bootstrapProgress.error);
+  const pct = isReady ? 100 : bootstrapProgress?.percent ?? (isWorking ? 12 : 0);
+  const stageText = isReady
+    ? 'Termux is ready'
+    : bootstrapProgress?.error || embeddedStatus.error
+    ? bootstrapProgress?.error || embeddedStatus.error || 'Setup failed'
+    : bootstrapProgress?.stage || (isWorking ? 'Setting up Termux…' : 'Preparing Termux…');
 
-  const isBootstrapping = Boolean(
-    bootstrapProgress && !bootstrapProgress.done && bootstrapProgress.percent > 0
-  );
+  // Auto-trigger one-time embedded Termux setup on entering Step 2
+  useEffect(() => {
+    if (embeddedAvailable && !embeddedStatus.bootstrapped && !startedRef.current) {
+      startedRef.current = true;
+      onBootstrapEmbedded();
+    }
+  }, [embeddedAvailable, embeddedStatus.bootstrapped, onBootstrapEmbedded]);
 
-  const handleCopy = async (cmd: string, label = 'Copied') => {
-    await copyCommand(cmd);
-    onCopyToast(label);
-  };
+  // Smooth pulsing ring animation while setting up
+  useEffect(() => {
+    if (isReady) {
+      pulse.setValue(0);
+      return;
+    }
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(pulse, {
+          toValue: 1,
+          duration: 1100,
+          easing: Easing.out(Easing.ease),
+          useNativeDriver: true,
+        }),
+        Animated.timing(pulse, {
+          toValue: 0,
+          duration: 1100,
+          easing: Easing.in(Easing.ease),
+          useNativeDriver: true,
+        }),
+      ])
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [isReady, pulse]);
+
+  // Auto-advance cleanly to Step 3 once one-time setup completes
+  useEffect(() => {
+    if (isReady && !advancedRef.current) {
+      advancedRef.current = true;
+      const t = setTimeout(() => {
+        onAutoAdvance();
+      }, 900);
+      return () => clearTimeout(t);
+    }
+  }, [isReady, onAutoAdvance]);
+
+  const ringScale = pulse.interpolate({
+    inputRange: [0, 1],
+    outputRange: [1, 1.32],
+  });
+  const ringOpacity = pulse.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0.45, 0],
+  });
+
+  const hasError = Boolean(bootstrapProgress?.error || embeddedStatus.error) && !isWorking;
 
   return (
-    <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
-      <Text style={styles.count}>Step 2 of 4</Text>
-      <Text style={styles.h1}>Connect Terminal</Text>
-      <Text style={styles.lead}>
-        One tap opens your built-in terminal and connects to{' '}
-        <Text style={styles.bold}>{csName}</Text>.
-      </Text>
+    <ScrollView
+      contentContainerStyle={[styles.scroll, { flexGrow: 1, justifyContent: 'center' }]}
+      showsVerticalScrollIndicator={false}
+    >
+      <View style={styles.center}>
+        <Text style={styles.count}>Step 2 of 4</Text>
 
-      <View style={styles.card}>
-        <SimpleRow
-          ok={ghReady}
-          title="GitHub"
-          sub={ghReady ? `Signed in as ${githubUser}` : 'Demo mode'}
-          actionLabel={ghReady ? undefined : 'Sign in'}
-          onAction={ghReady ? undefined : onConnectGitHub}
-        />
-
-        <View style={styles.divider} />
-
-        <SimpleRow
-          ok={terminalReady || paired}
-          title="Built-in Terminal"
-          sub={
-            embeddedAvailable
-              ? embeddedReady
-                ? 'Ready to use'
-                : embeddedStatus.bootstrapping
-                ? 'Setting up…'
-                : embeddedStatus.error
-                ? 'Setup needed — tap Start'
-                : 'One-time setup (takes ~10s)'
-              : bridgeStatus.nativeBridge
-              ? terminalReady
-                ? 'External Termux ready'
-                : 'Install Termux APK to run built-in'
-              : 'Preview mode'
-          }
-          actionLabel={
-            embeddedAvailable
-              ? embeddedReady
-                ? 'Open'
-                : embeddedStatus.bootstrapping
-                ? '…'
-                : 'Start'
-              : undefined
-          }
-          onAction={
-            embeddedAvailable
-              ? embeddedReady
-                ? () => onOpenBuiltInTerminal('termux')
-                : onBootstrapEmbedded
-              : undefined
-          }
-        />
-
-        {isBootstrapping && bootstrapProgress ? (
-          <View style={styles.progressWrap}>
-            <View style={styles.progressTrack}>
-              <View style={[styles.progressFill, { width: `${bootstrapProgress.percent}%` }]} />
-            </View>
-            <Text style={styles.progressText}>
-              {bootstrapProgress.stage} {bootstrapProgress.percent}%
-            </Text>
+        <View style={styles.animWrap}>
+          {!isReady && !hasError ? (
+            <Animated.View
+              style={[
+                styles.pulseRing,
+                { transform: [{ scale: ringScale }], opacity: ringOpacity },
+              ]}
+            />
+          ) : null}
+          <View style={[styles.iconCircle, isReady && styles.iconCircleOk]}>
+            <Ionicons
+              name={isReady ? 'checkmark' : hasError ? 'alert-outline' : 'terminal-outline'}
+              size={38}
+              color={isReady ? COLORS.ok : hasError ? COLORS.error : COLORS.accent}
+            />
           </View>
+        </View>
+
+        <Text style={styles.h1}>
+          {isReady
+            ? 'Termux is ready'
+            : hasError
+            ? 'Setup paused'
+            : 'Setting up Termux'}
+        </Text>
+
+        <Text style={styles.lead}>
+          {isReady
+            ? `Taking you to pick an agent for ${csName}…`
+            : embeddedAvailable
+            ? 'Running one-time setup inside the app. This only happens once.'
+            : 'Native Termux runs inside the compiled Android APK.'}
+        </Text>
+
+        {embeddedAvailable ? (
+          <View style={styles.progressCard}>
+            <View style={styles.progressTrack}>
+              <View
+                style={[
+                  styles.progressFill,
+                  isReady && { backgroundColor: COLORS.ok },
+                  { width: `${Math.max(4, pct)}%` },
+                ]}
+              />
+            </View>
+            <View style={styles.progressMeta}>
+              <Text style={styles.stageText} numberOfLines={1}>
+                {stageText}
+              </Text>
+              <Text style={styles.pctText}>{pct}%</Text>
+            </View>
+          </View>
+        ) : null}
+
+        {hasError ? (
+          <Pressable
+            onPress={() => {
+              startedRef.current = true;
+              onBootstrapEmbedded();
+            }}
+            style={({ pressed }) => [styles.retryBtn, pressed && { opacity: 0.85 }]}
+          >
+            <Text style={styles.retryText}>Retry setup</Text>
+          </Pressable>
         ) : null}
 
         <Pressable
-          onPress={() => {
-            if (!embeddedAvailable && bridgeStatus.installed && !permGranted) {
-              onRequestPermission();
-            } else {
-              onConnectTermux();
-            }
-          }}
-          style={({ pressed }) => [styles.priBtn, pressed && { opacity: 0.88 }]}
+          onPress={() => onOpenBuiltInTerminal('web')}
+          style={({ pressed }) => [styles.subtleLink, pressed && { opacity: 0.72 }]}
         >
-          <Ionicons
-            name={allReady ? 'terminal-outline' : 'flash-outline'}
-            size={18}
-            color={COLORS.accentInk}
-          />
-          <Text style={styles.priBtnText} numberOfLines={1}>
-            {connecting
-              ? 'Opening…'
-              : embeddedAvailable
-              ? embeddedReady
-                ? `Connect to ${csName}`
-                : 'Set up & Connect'
-              : bridgeStatus.installed && !permGranted
-              ? 'Allow Termux'
-              : 'Connect Terminal'}
-          </Text>
+          <Ionicons name="globe-outline" size={14} color={COLORS.muted} />
+          <Text style={styles.subtleLinkText}>Open Web IDE instead</Text>
         </Pressable>
-
-        <View style={styles.linksRow}>
-          <Pressable
-            onPress={() => onOpenBuiltInTerminal('web')}
-            style={({ pressed }) => [styles.linkBtn, pressed && { opacity: 0.72 }]}
-          >
-            <Ionicons name="globe-outline" size={14} color={COLORS.muted} />
-            <Text style={styles.linkText}>Open Web IDE instead</Text>
-          </Pressable>
-        </View>
-
-        {liveOutput ? (
-          <View style={styles.outputBox}>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-              <Text style={styles.outputText} selectable>
-                {liveOutput}
-              </Text>
-            </ScrollView>
-          </View>
-        ) : null}
       </View>
-
-      <Pressable
-        onPress={() => setShowAdvanced((v) => !v)}
-        style={styles.advToggle}
-      >
-        <Text style={styles.advToggleText}>
-          {showAdvanced ? 'Hide advanced options' : 'Advanced options'}
-        </Text>
-        <Ionicons
-          name={showAdvanced ? 'chevron-up' : 'chevron-down'}
-          size={15}
-          color={COLORS.idle}
-        />
-      </Pressable>
-
-      {showAdvanced ? (
-        <View style={styles.advWrap}>
-          {!embeddedAvailable && bridgeStatus.installed && !permGranted ? (
-            <Pressable onPress={() => openAppSettings()} style={styles.acc}>
-              <View style={styles.accHead}>
-                <Ionicons name="settings-outline" size={18} color={COLORS.text} />
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.accTitle}>Open App settings</Text>
-                  <Text style={styles.accSub}>Grant external Termux permission manually</Text>
-                </View>
-                <Ionicons name="open-outline" size={16} color={COLORS.idle} />
-              </View>
-            </Pressable>
-          ) : null}
-
-          <View style={styles.acc}>
-            <Pressable
-              onPress={() => setOpenKey((prev) => (prev === 'ssh' ? null : 'ssh'))}
-              style={styles.accHead}
-            >
-              <Ionicons name="code-slash-outline" size={18} color={COLORS.text} />
-              <View style={{ flex: 1 }}>
-                <Text style={styles.accTitle}>Manual SSH command</Text>
-                <Text style={styles.accSub}>Copy to run yourself</Text>
-              </View>
-              <Ionicons
-                name={openKey === 'ssh' ? 'chevron-down' : 'chevron-forward'}
-                size={17}
-                color={COLORS.idle}
-              />
-            </Pressable>
-            {openKey === 'ssh' ? (
-              <View style={styles.accBody}>
-                <View style={styles.cmdBox}>
-                  <Text style={styles.cmdText} selectable>
-                    {sshCmd}
-                  </Text>
-                </View>
-                <Pressable onPress={() => handleCopy(sshCmd)} style={styles.copyBtn}>
-                  <Text style={styles.copyText}>Copy</Text>
-                </Pressable>
-              </View>
-            ) : null}
-          </View>
-
-          <View style={styles.acc}>
-            <Pressable
-              onPress={() => setOpenKey((prev) => (prev === 'pkg' ? null : 'pkg'))}
-              style={styles.accHead}
-            >
-              <Ionicons name="construct-outline" size={18} color={COLORS.text} />
-              <View style={{ flex: 1 }}>
-                <Text style={styles.accTitle}>Install packages</Text>
-                <Text style={styles.accSub}>openssh, gh, git, tmux, nodejs-lts</Text>
-              </View>
-              <Ionicons
-                name={openKey === 'pkg' ? 'chevron-down' : 'chevron-forward'}
-                size={17}
-                color={COLORS.idle}
-              />
-            </Pressable>
-            {openKey === 'pkg' ? (
-              <View style={styles.accBody}>
-                <View style={styles.cmdBox}>
-                  <Text style={styles.cmdText} selectable>
-                    {TERMUX_ONE_LINER}
-                  </Text>
-                </View>
-                <View style={styles.advBtnRow}>
-                  <Pressable
-                    onPress={() => handleCopy(TERMUX_ONE_LINER, 'Copied')}
-                    style={styles.copyBtn}
-                  >
-                    <Text style={styles.copyText}>Copy</Text>
-                  </Pressable>
-                  <Pressable onPress={() => openTermuxOrInstall()} style={styles.copyBtn}>
-                    <Text style={styles.copyText}>Open Termux</Text>
-                  </Pressable>
-                </View>
-              </View>
-            ) : null}
-          </View>
-
-          <View style={styles.acc}>
-            <Pressable
-              onPress={() => setOpenKey((prev) => (prev === 'builtin' ? null : 'builtin'))}
-              style={styles.accHead}
-            >
-              <Ionicons name="key-outline" size={18} color={COLORS.text} />
-              <View style={{ flex: 1 }}>
-                <Text style={styles.accTitle}>Custom SSH host</Text>
-                <Text style={styles.accSub}>Connect to a VPS or remote server</Text>
-              </View>
-              <Ionicons
-                name={openKey === 'builtin' ? 'chevron-down' : 'chevron-forward'}
-                size={17}
-                color={COLORS.idle}
-              />
-            </Pressable>
-            {openKey === 'builtin' ? (
-              <View style={styles.accBody}>
-                <View style={styles.advBtnRow}>
-                  <Pressable
-                    onPress={() => onOpenBuiltInTerminal('ssh')}
-                    style={styles.copyBtn}
-                  >
-                    <Text style={styles.copyText}>Open SSH form</Text>
-                  </Pressable>
-                  {ghStatus.bundled ? (
-                    <Pressable onPress={onStartEmbeddedTunnel} style={styles.copyBtn}>
-                      <Text style={styles.copyText}>Port-forward</Text>
-                    </Pressable>
-                  ) : null}
-                </View>
-              </View>
-            ) : null}
-          </View>
-        </View>
-      ) : null}
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
   scroll: {
-    paddingHorizontal: 22,
-    paddingTop: 22,
-    paddingBottom: 18,
+    paddingHorizontal: 24,
+    paddingVertical: 18,
+  },
+  center: {
+    alignItems: 'center',
   },
   count: {
     color: COLORS.accent,
     fontFamily: FONTS.bodyMedium,
     fontSize: 13,
-    marginBottom: 8,
+    marginBottom: 24,
+  },
+  animWrap: {
+    width: 112,
+    height: 112,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 22,
+  },
+  pulseRing: {
+    position: 'absolute',
+    width: 96,
+    height: 96,
+    borderRadius: 99,
+    borderWidth: 2,
+    borderColor: COLORS.accent,
+  },
+  iconCircle: {
+    width: 88,
+    height: 88,
+    borderRadius: 99,
+    backgroundColor: COLORS.panel,
+    borderWidth: 1,
+    borderColor: COLORS.line,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  iconCircleOk: {
+    borderColor: 'rgba(134, 217, 164, 0.5)',
+    backgroundColor: 'rgba(134, 217, 164, 0.1)',
   },
   h1: {
     color: COLORS.text,
     fontFamily: FONTS.headBold,
-    fontSize: 34,
-    lineHeight: 37,
-    letterSpacing: -0.7,
+    fontSize: 30,
+    lineHeight: 34,
+    letterSpacing: -0.6,
+    textAlign: 'center',
     marginBottom: 10,
   },
   lead: {
     color: COLORS.muted,
     fontFamily: FONTS.body,
-    fontSize: 16,
-    lineHeight: 23,
-    marginBottom: 22,
+    fontSize: 15.5,
+    lineHeight: 22,
+    textAlign: 'center',
+    maxWidth: 300,
+    marginBottom: 26,
   },
-  bold: {
-    color: COLORS.text,
-    fontFamily: FONTS.bodySemi,
-  },
-  card: {
+  progressCard: {
+    alignSelf: 'stretch',
     backgroundColor: COLORS.panel,
     borderWidth: 1,
     borderColor: COLORS.line,
-    borderRadius: RADIUS.chain,
-    padding: 18,
-    gap: 14,
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-  },
-  rowTitle: {
-    color: COLORS.text,
-    fontFamily: FONTS.bodySemi,
-    fontSize: 15.5,
-  },
-  rowSub: {
-    color: COLORS.muted,
-    fontFamily: FONTS.body,
-    fontSize: 13,
-    marginTop: 1,
-  },
-  divider: {
-    height: 1,
-    backgroundColor: COLORS.line,
-  },
-  miniBtn: {
-    backgroundColor: COLORS.raise,
-    borderWidth: 1,
-    borderColor: COLORS.line,
-    borderRadius: RADIUS.copy,
-    paddingHorizontal: 13,
-    paddingVertical: 7,
-  },
-  miniBtnText: {
-    color: COLORS.accent,
-    fontFamily: FONTS.bodySemi,
-    fontSize: 13,
-  },
-  progressWrap: {
-    gap: 6,
+    borderRadius: RADIUS.card,
+    padding: 16,
+    gap: 10,
   },
   progressTrack: {
-    height: 6,
+    height: 8,
     borderRadius: 99,
     backgroundColor: COLORS.bg,
     overflow: 'hidden',
   },
   progressFill: {
-    height: 6,
+    height: 8,
     borderRadius: 99,
     backgroundColor: COLORS.accent,
   },
-  progressText: {
-    color: COLORS.muted,
-    fontFamily: FONTS.mono,
-    fontSize: 11.5,
-  },
-  priBtn: {
-    height: 50,
+  progressMeta: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    borderRadius: RADIUS.chip,
-    backgroundColor: COLORS.accent,
-    paddingHorizontal: 14,
-    marginTop: 2,
-  },
-  priBtnText: {
-    color: COLORS.accentInk,
-    fontFamily: FONTS.headBold,
-    fontSize: 15.5,
-  },
-  linksRow: {
-    alignItems: 'center',
-  },
-  linkBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingVertical: 2,
-  },
-  linkText: {
-    color: COLORS.muted,
-    fontFamily: FONTS.bodyMedium,
-    fontSize: 13,
-  },
-  outputBox: {
-    backgroundColor: COLORS.bg,
-    borderRadius: RADIUS.cmd,
-    borderWidth: 1,
-    borderColor: COLORS.line,
-    padding: 11,
-  },
-  outputText: {
-    color: COLORS.text,
-    fontFamily: FONTS.mono,
-    fontSize: 11.5,
-    lineHeight: 17,
-  },
-  advToggle: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    paddingVertical: 14,
-    marginTop: 4,
-  },
-  advToggleText: {
-    color: COLORS.idle,
-    fontFamily: FONTS.bodyMedium,
-    fontSize: 13,
-  },
-  advWrap: {
+    justifyContent: 'space-between',
     gap: 10,
   },
-  acc: {
-    backgroundColor: COLORS.panel,
-    borderRadius: RADIUS.card,
-    overflow: 'hidden',
-  },
-  accHead: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 13,
-    padding: 14,
-  },
-  accTitle: {
-    color: COLORS.text,
-    fontFamily: FONTS.headBold,
-    fontSize: 15.5,
-  },
-  accSub: {
+  stageText: {
+    flex: 1,
     color: COLORS.muted,
-    fontFamily: FONTS.body,
-    fontSize: 13,
-    marginTop: 1,
+    fontFamily: FONTS.mono,
+    fontSize: 12,
   },
-  accBody: {
-    paddingHorizontal: 14,
-    paddingBottom: 14,
-    gap: 10,
-  },
-  cmdBox: {
-    backgroundColor: COLORS.bg,
-    borderRadius: RADIUS.cmd,
-    padding: 12,
-  },
-  cmdText: {
+  pctText: {
     color: COLORS.text,
     fontFamily: FONTS.mono,
     fontSize: 12,
-    lineHeight: 18,
   },
-  advBtnRow: {
+  retryBtn: {
+    marginTop: 16,
+    backgroundColor: COLORS.accent,
+    borderRadius: RADIUS.chip,
+    paddingHorizontal: 22,
+    paddingVertical: 11,
+  },
+  retryText: {
+    color: COLORS.accentInk,
+    fontFamily: FONTS.headBold,
+    fontSize: 14.5,
+  },
+  subtleLink: {
     flexDirection: 'row',
-    gap: 8,
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 22,
+    paddingVertical: 4,
   },
-  copyBtn: {
-    backgroundColor: COLORS.raise,
-    borderRadius: RADIUS.copy,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-  },
-  copyText: {
-    color: COLORS.text,
+  subtleLinkText: {
+    color: COLORS.muted,
     fontFamily: FONTS.bodyMedium,
     fontSize: 13.5,
   },

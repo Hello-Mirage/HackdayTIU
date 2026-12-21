@@ -73,6 +73,40 @@ export function Step1Codespace({
     outputRange: ['0deg', '360deg'],
   });
 
+  if (!githubUser && !loading) {
+    return (
+      <ScrollView
+        contentContainerStyle={[styles.scroll, { flexGrow: 1, justifyContent: 'center' }]}
+        showsVerticalScrollIndicator={false}
+      >
+        <View style={styles.emptyHero}>
+          <View style={styles.emptyIconCircle}>
+            <Ionicons name="logo-github" size={44} color={COLORS.text} />
+          </View>
+          <Text style={styles.count}>Step 1 of 4</Text>
+          <Text style={[styles.h1, { textAlign: 'center' }]}>Connect GitHub</Text>
+          <Text style={[styles.lead, { textAlign: 'center', maxWidth: 300 }]}>
+            Sign in to load your real Codespaces and repositories. No demo workspaces.
+          </Text>
+
+          {error ? (
+            <View style={[styles.errorBox, { alignSelf: 'stretch' }]}>
+              <Text style={styles.errorText}>{error}</Text>
+            </View>
+          ) : null}
+
+          <Pressable
+            onPress={onOpenConnectGitHub}
+            style={({ pressed }) => [styles.connectHeroBtn, pressed && { opacity: 0.88 }]}
+          >
+            <Ionicons name="logo-github" size={20} color={COLORS.accentInk} />
+            <Text style={styles.connectHeroText}>Connect to GitHub</Text>
+          </Pressable>
+        </View>
+      </ScrollView>
+    );
+  }
+
   return (
     <ScrollView
       contentContainerStyle={styles.scroll}
@@ -80,9 +114,9 @@ export function Step1Codespace({
       keyboardShouldPersistTaps="handled"
     >
       <Text style={styles.count}>Step 1 of 4</Text>
-      <Text style={styles.h1}>Start a GitHub Codespace</Text>
+      <Text style={styles.h1}>Pick a Codespace</Text>
       <Text style={styles.lead}>
-        Pick a running workspace, choose any repo, or create a brand new repository.
+        Choose a workspace, open any repo, or create a new one.
       </Text>
 
       <View style={styles.row}>
@@ -96,7 +130,7 @@ export function Step1Codespace({
             color={githubUser ? COLORS.ok : COLORS.text}
           />
           <Text style={styles.chipText} numberOfLines={1}>
-            {githubUser ? `${githubUser} (GitHub)` : 'Connect GitHub'}
+            {githubUser ? `${githubUser}` : 'Connect GitHub'}
           </Text>
         </Pressable>
 
@@ -142,18 +176,6 @@ export function Step1Codespace({
           </Text>
         </Pressable>
       </View>
-
-      {!githubUser ? (
-        <Pressable
-          onPress={onOpenConnectGitHub}
-          style={({ pressed }) => [styles.demoBanner, pressed && { opacity: 0.88 }]}
-        >
-          <Ionicons name="information-circle-outline" size={18} color={COLORS.accent} />
-          <Text style={styles.demoBannerText}>
-            Showing demo Codespaces. Tap to connect your GitHub so Termux & agents use a real workspace.
-          </Text>
-        </Pressable>
-      ) : null}
 
       {error ? (
         <View style={styles.errorBox}>
@@ -275,6 +297,38 @@ const styles = StyleSheet.create({
     paddingHorizontal: 22,
     paddingTop: 22,
     paddingBottom: 18,
+  },
+  emptyHero: {
+    alignItems: 'center',
+    paddingVertical: 18,
+  },
+  emptyIconCircle: {
+    width: 84,
+    height: 84,
+    borderRadius: 99,
+    backgroundColor: COLORS.panel,
+    borderWidth: 1,
+    borderColor: COLORS.line,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 22,
+  },
+  connectHeroBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 10,
+    backgroundColor: COLORS.accent,
+    height: 54,
+    paddingHorizontal: 28,
+    borderRadius: RADIUS.card,
+    marginTop: 10,
+    alignSelf: 'stretch',
+  },
+  connectHeroText: {
+    color: COLORS.accentInk,
+    fontFamily: FONTS.headBold,
+    fontSize: 16.5,
   },
   count: {
     color: COLORS.accent,
