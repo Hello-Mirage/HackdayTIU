@@ -118,76 +118,43 @@ export interface AgentEnvKeys {
   geminiApiKey?: string;
 }
 
-function agentEnvPair(agentId: AgentId, keys?: AgentEnvKeys): { name: string; value: string } | null {
-  if (!keys) return null;
-  if (agentId === 'claude' && keys.anthropicApiKey?.trim()) {
-    return { name: 'ANTHROPIC_API_KEY', value: keys.anthropicApiKey.trim() };
-  }
-  if (agentId === 'codex' && keys.openaiApiKey?.trim()) {
-    return { name: 'OPENAI_API_KEY', value: keys.openaiApiKey.trim() };
-  }
-  if (agentId === 'antigravity' && keys.geminiApiKey?.trim()) {
-    return { name: 'GEMINI_API_KEY', value: keys.geminiApiKey.trim() };
-  }
-  return null;
-}
-
-function termuxBootstrapBlock(title: string, ghToken?: string): string {
-  const cleanToken = ghToken?.trim() || '';
+function termuxBootstrapBlock(title: string, _ghToken?: string): string {
+  // Secrets are NEVER embedded inside scripts written to disk.
+  // Embedded Termux injects GH_TOKEN directly via the child process environment (in memory).
+  // External Termux falls back to interactive `gh auth login`.
   return [
     'export PATH="$HOME/.local/bin:/data/data/com.termux/files/usr/bin:$PATH"',
     `echo ""`,
-    `echo "=== CodeServer • ${title} ==="`,
-    'echo "[1/3] Checking Termux bridge & packages..."',
-    'mkdir -p ~/.termux',
-    'if ! grep -q "^allow-external-apps *= *true" ~/.termux/termux.properties 2>/dev/null; then',
-    '  echo "allow-external-apps = true" >> ~/.termux/termux.properties',
-    '  command -v termux-reload-settings >/dev/null 2>&1 && termux-reload-settings || true',
-    'fi',
+    `echo "=== SuperMux Code • ${title} ==="`,
+    'echo "[1/3] Checking Termux packages..."',
     'if ! command -v gh >/dev/null 2>&1 || ! command -v tmux >/dev/null 2>&1 || ! command -v ssh >/dev/null 2>&1; then',
     '  echo "  Installing openssh, gh, git, curl, jq, tmux, nodejs-lts..."',
     '  pkg update -y && pkg install -y openssh gh git curl jq tmux nodejs-lts',
     'fi',
     'echo "[2/3] Checking GitHub auth..."',
-    ...(cleanToken
-      ? [
-          `export GH_TOKEN=${shQuote(cleanToken)}`,
-          'if ! gh auth status >/dev/null 2>&1; then',
-          '  printf "%s" "$GH_TOKEN" | gh auth login --with-token 2>/dev/null || true',
-          'fi',
-          'echo "  Using GitHub token from CodeServer."',
-        ]
-      : [
-          'if ! gh auth status >/dev/null 2>&1; then',
-          '  gh auth login --web --scopes codespace,repo,read:org',
-          'fi',
-        ]),
+    'if ! gh auth status >/dev/null 2>&1; then',
+    '  if [ -n "${GH_TOKEN:-}" ]; then',
+    '    echo "  Using in-memory GitHub token from SuperMux Code."',
+    '  else',
+    '    gh auth login --web --scopes codespace,repo,read:org',
+    '  fi',
+    'fi',
   ].join('\n');
 }
 
 function buildRemoteAgentPrepScript(
   agentId: AgentId,
-  keys: AgentEnvKeys | undefined,
+  _keys: AgentEnvKeys | undefined,
   options: { alwaysInstall: boolean; launch: boolean; label: string }
 ): string {
+  // API keys are NOT embedded in base64 scripts written to disk.
+  // Complete sign-in interactively inside the Codespace or configure via your own Codespace secrets.
   const agent = AGENT_MAP[agentId];
-  const envPair = agentEnvPair(agentId, keys);
   const lines: string[] = [
     'export PATH="$HOME/.local/bin:$HOME/.npm-global/bin:$PATH"',
-    `echo "[CodeServer] ${options.label}"`,
+    '[ -f ~/.codeserver_env ] && source ~/.codeserver_env',
+    `echo "[SuperMux Code] ${options.label}"`,
   ];
-  if (envPair) {
-    lines.push(
-      `export ${envPair.name}=${shQuote(envPair.value)}`,
-      'touch ~/.codeserver_env',
-      `grep -v '^export ${envPair.name}=' ~/.codeserver_env > ~/.codeserver_env.tmp 2>/dev/null || true`,
-      `printf 'export %s=%q\\n' ${shQuote(envPair.name)} ${shQuote(envPair.value)} >> ~/.codeserver_env.tmp`,
-      'mv ~/.codeserver_env.tmp ~/.codeserver_env',
-      'chmod 600 ~/.codeserver_env',
-      'grep -q "codeserver_env" ~/.bashrc 2>/dev/null || echo "[ -f ~/.codeserver_env ] && source ~/.codeserver_env" >> ~/.bashrc',
-      `echo "Saved ${envPair.name} in Codespace (~/.codeserver_env)."`
-    );
-  }
   if (options.alwaysInstall) {
     lines.push(
       `echo "Installing ${agent.name} (${agent.binary})..."`,
@@ -421,37 +388,31 @@ export function buildRelayPromptCommand(
   agentId: AgentId,
   prompt: string,
   codespaceName: string,
-  keys?: AgentEnvKeys,
+  _keys?: AgentEnvKeys,
   isDemo?: boolean
 ): string {
   const agent = AGENT_MAP[agentId];
   const cs = shQuote(codespaceName);
   const cleanPrompt = prompt.trim();
-  const envPair = agentEnvPair(agentId, keys);
-  const envLine = envPair ? `export ${envPair.name}=${shQuote(envPair.value)}` : '';
   const remoteScript = utf8ToBase64(
     [
       'export PATH="$HOME/.local/bin:$HOME/.npm-global/bin:$PATH"',
       '[ -f ~/.codeserver_env ] && source ~/.codeserver_env',
-      envLine,
       `if ! command -v ${agent.binary} >/dev/null 2>&1; then`,
-      `  echo "[CodeServer] ${agent.binary} not installed yet — installing ${agent.name}..."`,
+      `  echo "[SuperMux Code] ${agent.binary} not installed yet — installing ${agent.name}..."`,
       `  ${agent.installCommand}`,
       'fi',
-      `echo "[CodeServer] Starting ${agent.name} (${agent.binary}) with your prompt..."`,
+      `echo "[SuperMux Code] Starting ${agent.name} (${agent.binary}) with your prompt..."`,
       `${agent.launchCommand} ${shQuote(cleanPrompt)}`,
       'exec bash',
-    ]
-      .filter(Boolean)
-      .join('\n') + '\n'
+    ].join('\n') + '\n'
   );
   const sshCmd = `gh codespace ssh -c ${cs} -- -t "printf '%s' '${remoteScript}' | base64 -d > ~/.codeserver_prompt.sh && bash ~/.codeserver_prompt.sh"`;
 
   const script = [
     'export PATH="$HOME/.local/bin:/data/data/com.termux/files/usr/bin:$PATH"',
-    ...(keys?.ghToken?.trim() ? [`export GH_TOKEN=${shQuote(keys.ghToken.trim())}`] : []),
     codespaceCheckBlock(codespaceName, isDemo),
-    `echo "[CodeServer] Connecting SSH to ${codespaceName} and starting ${agent.name} (${agent.binary})..."`,
+    `echo "[SuperMux Code] Connecting SSH to ${codespaceName} and starting ${agent.name} (${agent.binary})..."`,
     `if tmux has-session -t ${SESSION_NAME} 2>/dev/null; then`,
     `  tmux send-keys -t ${SESSION_NAME} ${shQuote(sshCmd)} Enter`,
     `  tmux attach-session -t ${SESSION_NAME}`,
@@ -550,13 +511,8 @@ export async function dispatchCommandToTermux(
   background = true
 ): Promise<TermuxDispatchResult> {
   const execId = makeExecId();
-  let copied = false;
-  try {
-    await Clipboard.setStringAsync(command);
-    copied = true;
-  } catch {
-    copied = false;
-  }
+  // Never auto-copy dispatched scripts to the system clipboard.
+  const copied = false;
 
   if (Platform.OS === 'android' && nativeBridge) {
     try {
@@ -581,7 +537,7 @@ export async function dispatchCommandToTermux(
         message:
           err instanceof Error
             ? err.message
-            : 'Could not auto-send to Termux — copied to clipboard instead.',
+            : 'Could not auto-send to Termux.',
       };
     }
   }
@@ -594,7 +550,7 @@ export async function dispatchCommandToTermux(
     mode: 'clipboard-fallback',
     message:
       Platform.OS === 'android'
-        ? 'Command copied! Automatic Termux injection works inside the installed CodeServer APK.'
-        : 'Command copied to clipboard for Termux.',
+        ? 'Automatic Termux dispatch runs inside the installed SuperMux Code APK.'
+        : 'Open on Android to run inside Termux.',
   };
 }

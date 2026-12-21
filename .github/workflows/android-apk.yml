@@ -51,23 +51,14 @@ jobs:
           EXPO_NO_TELEMETRY: '1'
         run: npx expo prebuild --platform android --clean
 
-      - name: Download official Termux bootstrap-aarch64.zip
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Download pinned Termux bootstrap-aarch64.zip & verify SHA-256
         run: |
           mkdir -p android/app/src/main/assets
-          BOOTSTRAP_URL=$(curl -fsSL \
-            -H "Authorization: Bearer $GH_TOKEN" \
-            -H "Accept: application/vnd.github+json" \
-            "https://api.github.com/repos/termux/termux-packages/releases?per_page=10" \
-            | jq -r '.[].assets[]? | select(.name == "bootstrap-aarch64.zip") | .browser_download_url' \
-            | head -n 1)
-          if [ -z "$BOOTSTRAP_URL" ]; then
-            echo "ERROR: Could not find bootstrap-aarch64.zip in latest termux-packages releases"
-            exit 1
-          fi
-          echo "Downloading Termux bootstrap from: $BOOTSTRAP_URL"
+          BOOTSTRAP_URL="https://github.com/termux/termux-packages/releases/download/bootstrap-2026.12.20-r1%2Bapt.android-7/bootstrap-aarch64.zip"
+          BOOTSTRAP_SHA256="72825dd591bf09d412bc0f0f1f911c2971a121d9aa8c67e4651d4a595f651309"
+          echo "Downloading pinned Termux bootstrap: bootstrap-2026.12.20-r1+apt.android-7"
           curl -fSL "$BOOTSTRAP_URL" -o android/app/src/main/assets/bootstrap-aarch64.zip
+          echo "$BOOTSTRAP_SHA256  android/app/src/main/assets/bootstrap-aarch64.zip" | sha256sum -c -
           ls -lh android/app/src/main/assets/bootstrap-aarch64.zip
 
       - name: Cross-compile libtermux.so (POSIX PTY) for Android arm64

@@ -3,6 +3,7 @@ import * as Clipboard from 'expo-clipboard';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   Modal,
   Pressable,
   ScrollView,
@@ -13,6 +14,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { WebView } from 'react-native-webview';
+import { XTERM_HTML } from './xtermBundle';
 import {
   connectDirectSsh,
   disconnectDirectSsh,
@@ -47,53 +49,6 @@ interface BuiltInTerminalModalProps {
   onClose: () => void;
   onToast: (msg: string) => void;
 }
-
-const XTERM_HTML = `<!doctype html>
-<html>
-<head>
-<meta charset="utf-8" />
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/css/xterm.css" />
-<style>
-  html, body, #term { margin:0; padding:0; width:100%; height:100%; background:#081819; overflow:hidden; }
-  .xterm { padding:8px; height:100%; }
-</style>
-</head>
-<body>
-<div id="term"></div>
-<script src="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/lib/xterm.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.10.0/lib/addon-fit.js"></script>
-<script>
-  const term = new Terminal({
-    cursorBlink: true,
-    fontSize: 13,
-    fontFamily: 'JetBrains Mono, ui-monospace, monospace',
-    theme: {
-      background: '#081819',
-      foreground: '#eaf1ea',
-      cursor: '#f3b94d',
-      selectionBackground: 'rgba(243,185,77,0.28)',
-      green: '#86d9a4',
-      yellow: '#f3b94d',
-      cyan: '#8fd3f4',
-    }
-  });
-  const fit = new FitAddon.FitAddon();
-  term.loadAddon(fit);
-  term.open(document.getElementById('term'));
-  fit.fit();
-  function send(type, data) {
-    window.ReactNativeWebView && window.ReactNativeWebView.postMessage(JSON.stringify({ type, ...data }));
-  }
-  term.onData(d => send('input', { data: d }));
-  term.onResize(sz => send('resize', { cols: sz.cols, rows: sz.rows }));
-  window.addEventListener('resize', () => { try { fit.fit(); } catch(e){} });
-  window.__write = (txt) => { term.write(txt); };
-  window.__clear = () => { term.clear(); };
-  send('ready', { cols: term.cols, rows: term.rows });
-</script>
-</body>
-</html>`;
 
 export function BuiltInTerminalModal({
   visible,
@@ -232,6 +187,9 @@ export function BuiltInTerminalModal({
         setConnecting(false);
         setSshError(null);
       },
+      onHostKeySaved: (savedHost, fp) => {
+        onToast(`Saved host key for ${savedHost} (${fp.slice(0, 18)}…)`);
+      },
       onData: (chunk) => {
         webRef.current?.injectJavaScript(
           `window.__write && window.__write(${JSON.stringify(chunk)}); true;`
@@ -259,7 +217,7 @@ export function BuiltInTerminalModal({
     }
   }, [connected, mode, onClearPendingCommand, pendingCommand]);
 
-  const handleConnectSsh = async () => {
+  const handleConnectSsh = async (acceptChangedHostKey = false) => {
     setSshError(null);
     setConnecting(true);
     try {
@@ -269,10 +227,23 @@ export function BuiltInTerminalModal({
         username: username.trim(),
         password: password || undefined,
         privateKey: privateKey.trim() || undefined,
+        acceptChangedHostKey,
       });
     } catch (err) {
       setConnecting(false);
-      setSshError(err instanceof Error ? err.message : 'SSH connection failed.');
+      const code = (err as { code?: string })?.code;
+      const msg = err instanceof Error ? err.message : 'SSH connection failed.';
+      if (code === 'HOST_KEY_CHANGED' || msg.includes('has CHANGED')) {
+        Alert.alert('SSH Host Key Changed', msg, [
+          { text: 'Cancel', style: 'cancel' },
+          {
+            text: 'Trust New Key',
+            style: 'destructive',
+            onPress: () => handleConnectSsh(true),
+          },
+        ]);
+      }
+      setSshError(msg);
     }
   };
 
@@ -754,7 +725,7 @@ export function BuiltInTerminalModal({
             {sshError ? <Text style={styles.errText}>{sshError}</Text> : null}
 
             <Pressable
-              onPress={handleConnectSsh}
+              onPress={() => handleConnectSsh(false)}
               disabled={connecting}
               style={({ pressed }) => [styles.connectBtn, pressed && { opacity: 0.88 }]}
             >

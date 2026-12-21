@@ -1,5 +1,6 @@
 package dev.hackdaytiu.codeserver.termux
 
+import android.util.Base64
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
@@ -8,17 +9,24 @@ import com.facebook.react.bridge.ReactMethod
 import com.facebook.react.bridge.ReadableMap
 import com.facebook.react.modules.core.DeviceEventManagerModule
 import com.jcraft.jsch.ChannelShell
+import com.jcraft.jsch.HostKey
+import com.jcraft.jsch.HostKeyRepository
 import com.jcraft.jsch.JSch
 import com.jcraft.jsch.Session
+import com.jcraft.jsch.UserInfo
+import java.io.File
 import java.io.OutputStream
 import java.nio.charset.StandardCharsets
+import java.security.MessageDigest
 import java.util.Properties
 import java.util.concurrent.Executors
 
 /**
  * Built-in SSH PTY terminal engine powered by mwiede/jsch.
- * Lets CodeServer run a real live interactive shell INSIDE the app
- * with zero external Termux app required.
+ * Uses Trust-On-First-Use (TOFU) host key verification backed by known_hosts:
+ * - Saves the host key fingerprint on first connect.
+ * - Rejects connections with HOST_KEY_CHANGED if a stored host key changes,
+ *   unless the user explicitly confirms updating it (acceptChangedHostKey = true).
  */
 class DirectSshModule(
     private val reactContext: ReactApplicationContext
@@ -31,6 +39,17 @@ class DirectSshModule(
     @Volatile private var channel: ChannelShell? = null
     @Volatile private var stdin: OutputStream? = null
     @Volatile private var readerActive = false
+
+    private val knownHostsFile: File
+        get() = File(reactContext.filesDir, "known_hosts").apply {
+            if (!exists()) createNewFile()
+        }
+
+    private fun fingerprintSha256(keyBytes: ByteArray): String {
+        val digest = MessageDigest.getInstance("SHA-256").digest(keyBytes)
+        val b64 = Base64.encodeToString(digest, Base64.NO_WRAP or Base64.NO_PADDING)
+        return "SHA256:$b64"
+    }
 
     private fun emit(eventName: String, payload: com.facebook.react.bridge.WritableMap) {
         if (!reactContext.hasActiveReactInstance()) return
@@ -55,6 +74,10 @@ class DirectSshModule(
         val username = config.getString("username")?.trim() ?: ""
         val password = if (config.hasKey("password") && !config.isNull("password")) config.getString("password") else null
         val privateKey = if (config.hasKey("privateKey") && !config.isNull("privateKey")) config.getString("privateKey") else null
+        val acceptChangedHostKey =
+            config.hasKey("acceptChangedHostKey") &&
+                !config.isNull("acceptChangedHostKey") &&
+                config.getBoolean("acceptChangedHostKey")
 
         if (host.isEmpty() || username.isEmpty()) {
             promise.reject("SSH_INVALID_CONFIG", "Host and username are required.")
@@ -66,6 +89,8 @@ class DirectSshModule(
         executor.execute {
             try {
                 val jsch = JSch()
+                jsch.setKnownHosts(knownHostsFile.absolutePath)
+
                 if (!privateKey.isNullOrBlank()) {
                     val keyBytes = privateKey.trim().toByteArray(StandardCharsets.UTF_8)
                     jsch.addIdentity("codeserver-key", keyBytes, null, null)
@@ -77,12 +102,102 @@ class DirectSshModule(
                 }
 
                 val props = Properties().apply {
-                    put("StrictHostKeyChecking", "no")
+                    put("StrictHostKeyChecking", "ask")
                     put("PreferredAuthentications", "publickey,keyboard-interactive,password")
                 }
                 newSession.setConfig(props)
                 newSession.serverAliveInterval = 20_000
-                newSession.connect(15_000)
+
+                // Track TOFU host key verification state
+                val hostKeyId = if (port == 22) host else "[$host]:$port"
+                var hostKeyChangedMessage: String? = null
+
+                newSession.userInfo = object : UserInfo {
+                    override fun getPassphrase(): String? = null
+                    override fun getPassword(): String? = password
+                    override fun promptPassword(message: String?): Boolean = !password.isNullOrBlank()
+                    override fun promptPassphrase(message: String?): Boolean = false
+                    override fun showMessage(message: String?) {}
+
+                    override fun promptYesNo(message: String?): Boolean {
+                        val repo = jsch.hostKeyRepository
+                        val serverKey = newSession.hostKey ?: return false
+                        val check = repo.check(hostKeyId, serverKey.key.toByteArray(StandardCharsets.UTF_8))
+                        val newFp = fingerprintSha256(
+                            Base64.decode(serverKey.key, Base64.DEFAULT)
+                        )
+
+                        return when (check) {
+                            HostKeyRepository.OK -> true
+                            HostKeyRepository.NOT_INCLUDED -> {
+                                // Trust on first use (TOFU): save host key to known_hosts
+                                try {
+                                    val hk = HostKey(
+                                        hostKeyId,
+                                        Base64.decode(serverKey.key, Base64.DEFAULT)
+                                    )
+                                    repo.add(hk, this)
+                                    emit(
+                                        "DirectSshHostKeySaved",
+                                        Arguments.createMap().apply {
+                                            putString("host", hostKeyId)
+                                            putString("fingerprint", newFp)
+                                        }
+                                    )
+                                } catch (_: Exception) {
+                                    // Still allow save attempt to be surfaced; do not silently bypass changed keys
+                                }
+                                true
+                            }
+                            HostKeyRepository.CHANGED -> {
+                                if (acceptChangedHostKey) {
+                                    try {
+                                        repo.remove(hostKeyId, null)
+                                        val hk = HostKey(
+                                            hostKeyId,
+                                            Base64.decode(serverKey.key, Base64.DEFAULT)
+                                        )
+                                        repo.add(hk, this)
+                                    } catch (_: Exception) {
+                                    }
+                                    true
+                                } else {
+                                    hostKeyChangedMessage =
+                                        "WARNING: Host key for $hostKeyId has CHANGED! New fingerprint: $newFp. Someone may be intercepting this connection."
+                                    false
+                                }
+                            }
+                            else -> false
+                        }
+                    }
+                }
+
+                try {
+                    newSession.connect(15_000)
+                } catch (connErr: Exception) {
+                    val changedMsg = hostKeyChangedMessage
+                    if (changedMsg != null) {
+                        promise.reject("HOST_KEY_CHANGED", changedMsg)
+                        return@execute
+                    }
+                    val msg = connErr.message ?: ""
+                    if (msg.contains("HostKey has been changed", ignoreCase = true)) {
+                        val serverKey = newSession.hostKey
+                        val fpNote = if (serverKey != null) {
+                            " New fingerprint: ${
+                                fingerprintSha256(Base64.decode(serverKey.key, Base64.DEFAULT))
+                            }."
+                        } else {
+                            ""
+                        }
+                        promise.reject(
+                            "HOST_KEY_CHANGED",
+                            "WARNING: Host key for $hostKeyId has CHANGED!$fpNote Someone may be intercepting this connection."
+                        )
+                        return@execute
+                    }
+                    throw connErr
+                }
 
                 val newChannel = newSession.openChannel("shell") as ChannelShell
                 newChannel.setPty(true)

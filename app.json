@@ -30,7 +30,8 @@
     "plugins": [
       "./plugins/withTermuxPermission.js",
       "expo-font",
-      "expo-audio"
+      "expo-audio",
+      "expo-secure-store"
     ]
   }
 }

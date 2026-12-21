@@ -6,6 +6,7 @@ export interface DirectSshConfig {
   username: string;
   password?: string;
   privateKey?: string;
+  acceptChangedHostKey?: boolean;
 }
 
 interface NativeDirectSsh {
@@ -56,6 +57,7 @@ export async function disconnectDirectSsh(): Promise<void> {
 export function subscribeDirectSsh(handlers: {
   onData?: (chunk: string) => void;
   onConnected?: () => void;
+  onHostKeySaved?: (host: string, fingerprint: string) => void;
   onError?: (msg: string) => void;
   onClosed?: () => void;
 }): () => void {
@@ -66,6 +68,12 @@ export function subscribeDirectSsh(handlers: {
       if (payload?.data) handlers.onData?.(payload.data);
     }),
     emitter.addListener('DirectSshConnected', () => handlers.onConnected?.()),
+    emitter.addListener('DirectSshHostKeySaved', (evt) => {
+      const payload = evt as { host?: string; fingerprint?: string };
+      if (payload?.host && payload?.fingerprint) {
+        handlers.onHostKeySaved?.(payload.host, payload.fingerprint);
+      }
+    }),
     emitter.addListener('DirectSshError', (evt) => {
       const payload = evt as { message?: string };
       handlers.onError?.(payload?.message || 'SSH error');
