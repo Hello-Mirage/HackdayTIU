@@ -56,7 +56,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p android/app/src/main/assets
-          BOOTSTRAP_URL=$(curl -fsSL "https://api.github.com/repos/termux/termux-packages/releases?per_page=10" \
+          BOOTSTRAP_URL=$(curl -fsSL \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/termux/termux-packages/releases?per_page=10" \
             | jq -r '.[].assets[]? | select(.name == "bootstrap-aarch64.zip") | .browser_download_url' \
             | head -n 1)
           if [ -z "$BOOTSTRAP_URL" ]; then
