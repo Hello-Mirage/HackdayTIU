@@ -27,7 +27,6 @@ import { AGENT_MAP, DEMO_CODESPACES, DEMO_REPOS } from './src/data/catalog';
 import { Step1Codespace } from './src/screens/Step1Codespace';
 import { Step2Termux } from './src/screens/Step2Termux';
 import { Step3Agent } from './src/screens/Step3Agent';
-import { Step4Prompt } from './src/screens/Step4Prompt';
 import {
   createGitHubCodespace,
   createGitHubRepo,
@@ -180,8 +179,10 @@ function CodeServerApp() {
           getEmbeddedTermuxStatus(),
         ]);
       if (!mounted) return;
-      setSettings(loadedSettings);
-      setMaxReachedStep(loadedSettings.currentStep);
+      const clampedStep: FlowStep = loadedSettings.currentStep > 3 ? 3 : loadedSettings.currentStep;
+      const safeSettings = { ...loadedSettings, currentStep: clampedStep };
+      setSettings(safeSettings);
+      setMaxReachedStep(clampedStep);
       setPaired(loadedSettings.termuxConnected || embedded.bootstrapped);
       setHistory(loadedHistory);
       setBridgeStatus(status);
@@ -716,14 +717,12 @@ function CodeServerApp() {
         setTermModalVisible(true);
         updateSettings({
           ...settings,
-          currentStep: 4,
+          currentStep: 3,
           installedAgents: settings.installAllAgents
             ? { antigravity: true, claude: true, codex: true }
             : { ...settings.installedAgents, [settings.selectedAgent]: true },
         });
-        setMaxReachedStep(4);
-        animateStep();
-        showToast('Running install inside embedded Termux');
+        showToast('Opening Termux shell');
         return;
       }
 
@@ -740,76 +739,16 @@ function CodeServerApp() {
       }
       updateSettings({
         ...settings,
-        currentStep: 4,
+        currentStep: 3,
         installedAgents: settings.installAllAgents
           ? { antigravity: true, claude: true, codex: true }
           : { ...settings.installedAgents, [settings.selectedAgent]: true },
       });
-      setMaxReachedStep(4);
-      animateStep();
       showToast('Sent install & launch straight to Termux');
       return;
     }
 
-    const clean = prompt.trim();
-    if (!clean) {
-      showToast('Write a prompt first');
-      return;
-    }
-    const csName = selectedCodespace?.name || '';
-    const isDemo = settings.demoMode || Boolean(selectedCodespace?.isDemo);
-    const agentId: AgentId = settings.selectedAgent;
-    const envKeys = getTermuxKeys();
-    const cmd = buildRelayPromptCommand(agentId, clean, csName, envKeys, isDemo);
-
-    if (embeddedStatus.available) {
-      setTermPendingCmd(cmd);
-      setTermMode('termux');
-      setTermModalVisible(true);
-      const entry: PromptHistoryItem = {
-        id: `${Date.now()}`,
-        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        agentId,
-        prompt: clean,
-        command: cmd,
-        dispatched: true,
-        statusLabel: 'Embedded',
-      };
-      setHistory((prev) => {
-        const next = [entry, ...prev].slice(0, 30);
-        savePromptHistory(next);
-        return next;
-      });
-      setPrompt('');
-      showToast('Sent to embedded Termux shell');
-      return;
-    }
-
-    // Attach Termux so user sees live agent output & can approve edits directly
-    const result = await dispatchCommandToTermux(cmd, false);
-
-    const entry: PromptHistoryItem = {
-      id: `${Date.now()}`,
-      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-      agentId,
-      prompt: clean,
-      command: cmd,
-      dispatched: result.dispatched,
-      statusLabel: result.dispatched ? 'Sent' : 'Copied',
-    };
-    setHistory((prev) => {
-      const next = [entry, ...prev].slice(0, 30);
-      savePromptHistory(next);
-      return next;
-    });
-    setPrompt('');
-
-    if (result.dispatched) {
-      showToast('Sent to live Termux shell');
-    } else {
-      showToast('Copied. Paste it into Termux');
-      openDrawer(`Send to ${AGENT_MAP[agentId].name}`, result);
-    }
+    return;
   };
 
   if (!fontsLoaded) {
@@ -946,51 +885,6 @@ function CodeServerApp() {
             onOpenSignIn={(id) => setSignInAgent(id)}
             onToggleInstallAll={() =>
               updateSettings({ ...settings, installAllAgents: !settings.installAllAgents })
-            }
-          />
-        ) : null}
-
-        {settings.currentStep === 4 ? (
-          <Step4Prompt
-            codespace={selectedCodespace}
-            selectedAgent={settings.selectedAgent}
-            installAll={settings.installAllAgents}
-            prompt={prompt}
-            history={history}
-            voice={settings.voice}
-            liveOutput={liveOutput}
-            running={shellRunning}
-            onChangePrompt={setPrompt}
-            onOpenVoiceSettings={() => setVoiceModalVisible(true)}
-            onRefreshOutput={handleRefreshShellOutput}
-            onOpenTermux={async () => {
-              const csName = selectedCodespace?.name || '';
-              const isDemo = settings.demoMode || Boolean(selectedCodespace?.isDemo);
-              const cmd = buildAttachSessionCommand(csName, getTermuxKeys(), isDemo);
-              if (embeddedStatus.available) {
-                setTermPendingCmd(cmd);
-                setTermMode('termux');
-                setTermModalVisible(true);
-                showToast('Opening embedded Termux');
-                return;
-              }
-              const result = await dispatchCommandToTermux(cmd, false);
-              if (result.dispatched) {
-                showToast('Opening Termux session');
-              } else {
-                openDrawer('Open Termux session', result);
-              }
-            }}
-            onToast={showToast}
-            onInspectHistory={(item) =>
-              openDrawer(`${AGENT_MAP[item.agentId].name} prompt`, {
-                dispatched: item.dispatched,
-                copied: true,
-                execId: item.id,
-                command: item.command,
-                mode: item.dispatched ? 'headless-service' : 'clipboard-fallback',
-                message: item.prompt,
-              })
             }
           />
         ) : null}

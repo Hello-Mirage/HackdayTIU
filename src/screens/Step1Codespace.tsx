@@ -87,7 +87,7 @@ export function Step1Codespace({
           <View style={styles.emptyIconCircle}>
             <Ionicons name="logo-github" size={44} color={COLORS.text} />
           </View>
-          <Text style={styles.count}>Step 1 of 4</Text>
+          <Text style={styles.count}>Step 1 of 3</Text>
           <Text style={[styles.h1, { textAlign: 'center' }]}>Connect GitHub</Text>
           <Text style={[styles.lead, { textAlign: 'center', maxWidth: 260 }]}>
             Sign in to start coding.
@@ -117,7 +117,7 @@ export function Step1Codespace({
       showsVerticalScrollIndicator={false}
       keyboardShouldPersistTaps="handled"
     >
-      <Text style={styles.count}>Step 1 of 4</Text>
+      <Text style={styles.count}>Step 1 of 3</Text>
       <Text style={styles.h1}>Pick a Codespace</Text>
       <Text style={styles.lead}>
         Choose a workspace, open any repo, or create a new one.

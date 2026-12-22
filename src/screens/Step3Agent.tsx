@@ -28,7 +28,7 @@ export function Step3Agent({
 
   return (
     <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
-      <Text style={styles.count}>Step 3 of 4</Text>
+      <Text style={styles.count}>Step 3 of 3</Text>
       <Text style={styles.h1}>Pick your agent</Text>
       <Text style={styles.lead}>
         Downloads inside <Text style={styles.bold}>{csName}</Text> and takes you straight to sign in.

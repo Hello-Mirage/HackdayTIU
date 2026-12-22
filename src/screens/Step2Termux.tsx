@@ -173,7 +173,7 @@ export function Step2Termux({
       showsVerticalScrollIndicator={false}
     >
       <View style={styles.center}>
-        <Text style={styles.count}>Step 2 of 4</Text>
+        <Text style={styles.count}>Step 2 of 3</Text>
 
         {/* Orbital Rive-style vector animation */}
         <View style={styles.stage}>

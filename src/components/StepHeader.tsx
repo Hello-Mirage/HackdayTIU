@@ -17,7 +17,6 @@ const STEPS: Array<{ step: FlowStep; label: string }> = [
   { step: 1, label: 'Space' },
   { step: 2, label: 'Termux' },
   { step: 3, label: 'Agent' },
-  { step: 4, label: 'Prompt' },
 ];
 
 export function StepHeader({
