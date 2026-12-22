@@ -107,6 +107,7 @@ export function BuiltInTerminalModal({
   const termuxBufferRef = useRef<string>('');
   const termuxPlainRef = useRef<string>('');
   const termuxWebReadyRef = useRef(false);
+  const urlScanTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const webRef = useRef<WebView<{}> | null>(null);
   const termuxWebRef = useRef<WebView<{}> | null>(null);
@@ -146,6 +147,13 @@ export function BuiltInTerminalModal({
           termuxWebRef.current.injectJavaScript(
             `window.__write && window.__write(${JSON.stringify(chunk)}); true;`
           );
+          // Debounced scan of xterm's unwrapped buffer (handles long multi-line OAuth URLs)
+          if (urlScanTimerRef.current) clearTimeout(urlScanTimerRef.current);
+          urlScanTimerRef.current = setTimeout(() => {
+            termuxWebRef.current?.injectJavaScript(
+              `window.__sendCopy && window.__sendCopy('url'); true;`
+            );
+          }, 450);
         } else {
           termuxBufferRef.current = `${termuxBufferRef.current}${chunk}`.slice(-32000);
         }
@@ -353,6 +361,13 @@ export function BuiltInTerminalModal({
       };
       if (msg.type === 'copy') {
         const text = (msg.text || '').trim();
+        if (msg.mode === 'url') {
+          const found = extractBestUrl(text);
+          if (found) {
+            setDetectedUrl((prev) => (prev === found ? prev : found));
+          }
+          return;
+        }
         if (!text) {
           onToast('Nothing to copy yet');
           return;
