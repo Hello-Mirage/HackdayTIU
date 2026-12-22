@@ -85,8 +85,8 @@ export function Step1Codespace({
           </View>
           <Text style={styles.count}>Step 1 of 4</Text>
           <Text style={[styles.h1, { textAlign: 'center' }]}>Connect GitHub</Text>
-          <Text style={[styles.lead, { textAlign: 'center', maxWidth: 300 }]}>
-            Sign in to load your real Codespaces and repositories. No demo workspaces.
+          <Text style={[styles.lead, { textAlign: 'center', maxWidth: 260 }]}>
+            Sign in to start coding.
           </Text>
 
           {error ? (
