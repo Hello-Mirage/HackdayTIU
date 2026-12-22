@@ -18,6 +18,7 @@ import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.InputStreamReader
 import java.io.OutputStream
+import java.lang.ref.WeakReference
 import java.nio.charset.StandardCharsets
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -37,6 +38,10 @@ import java.util.zip.ZipInputStream
 class EmbeddedTermuxModule(
     private val reactContext: ReactApplicationContext
 ) : ReactContextBaseJavaModule(reactContext) {
+
+    init {
+        activeInstance = WeakReference(this)
+    }
 
     override fun getName(): String = "EmbeddedTermux"
 
@@ -608,7 +613,34 @@ class EmbeddedTermuxModule(
         }
     }
 
+    fun killAllSessionsInternal() {
+        val snapshot = sessions.values.toList()
+        sessions.clear()
+        for (session in snapshot) {
+            session.alive = false
+            try {
+                TermuxPty.killPid(session.pid, 9)
+            } catch (_: Exception) {
+            }
+            try {
+                session.pfd.close()
+            } catch (_: Exception) {
+            }
+            val exitPayload = Arguments.createMap().apply {
+                putString("sessionId", session.id)
+                putInt("exitCode", -9)
+            }
+            emit("EmbeddedTermuxExit", exitPayload)
+        }
+        TermuxKeepAliveService.stop(reactContext)
+    }
+
     companion object {
         const val BOOTSTRAP_ASSET = "bootstrap-aarch64.zip"
+        @Volatile private var activeInstance: WeakReference<EmbeddedTermuxModule>? = null
+
+        fun killAllSessionsFromService() {
+            activeInstance?.get()?.killAllSessionsInternal()
+        }
     }
 }

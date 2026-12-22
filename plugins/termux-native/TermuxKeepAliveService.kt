@@ -29,6 +29,13 @@ class TermuxKeepAliveService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_TERMINATE) {
+            EmbeddedTermuxModule.killAllSessionsFromService()
+            releaseWakeLock()
+            stopForeground(true)
+            stopSelf()
+            return START_NOT_STICKY
+        }
         if (intent?.action == ACTION_STOP) {
             releaseWakeLock()
             stopForeground(true)
@@ -46,6 +53,16 @@ class TermuxKeepAliveService : Service() {
             PendingIntent.getActivity(this, 0, it, pendingFlags)
         }
 
+        val terminateIntent = Intent(this, TermuxKeepAliveService::class.java).apply {
+            action = ACTION_TERMINATE
+        }
+        val terminatePendingIntent = PendingIntent.getService(
+            this,
+            1,
+            terminateIntent,
+            pendingFlags
+        )
+
         val notification: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("SuperMux Code")
             .setContentText("Termux session active")
@@ -54,6 +71,7 @@ class TermuxKeepAliveService : Service() {
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setContentIntent(contentIntent)
+            .addAction(0, "Terminate", terminatePendingIntent)
             .build()
 
         try {
@@ -114,6 +132,7 @@ class TermuxKeepAliveService : Service() {
         const val CHANNEL_ID = "supermux_termux_session"
         const val NOTIFICATION_ID = 4410
         const val ACTION_STOP = "dev.hackdaytiu.codeserver.STOP_KEEP_ALIVE"
+        const val ACTION_TERMINATE = "dev.hackdaytiu.codeserver.TERMINATE_ALL_SESSIONS"
 
         fun start(context: Context) {
             try {
