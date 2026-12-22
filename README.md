@@ -163,3 +163,9 @@ npx wrangler deploy
 - **Coded with:** [Antigravity CLI (`agy`)](https://antigravity.google/cli) inside GitHub Codespaces
 - **Powered by:** [Termux](https://github.com/termux/termux-packages) • [GitHub CLI](https://github.com/cli/cli) • [JSch](https://github.com/mwiede/jsch) • [xterm.js](https://xtermjs.org)
 - **Supported Agents:** [Antigravity CLI](https://antigravity.google/cli) • [Claude Code](https://docs.anthropic.com/en/docs/claude-code) • [Codex CLI](https://github.com/openai/codex)
+
+---
+
+## License
+
+Licensed under the [MIT License](LICENSE).
