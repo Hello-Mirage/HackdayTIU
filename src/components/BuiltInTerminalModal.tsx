@@ -48,13 +48,60 @@ function stripAnsi(input: string): string {
 
 function extractBestUrl(text: string): string | null {
   const clean = stripAnsi(text);
-  const matches = clean.match(/https?:\/\/[^\s"'<>)\]]+/g);
-  if (!matches || matches.length === 0) return null;
-  const authMatch = [...matches]
+  const lines = clean.split('\n');
+  const candidates: string[] = [];
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const startMatch = line.match(/https?:\/\/[^\s"'<>)\]]+/);
+    if (!startMatch) continue;
+    let url = startMatch[0];
+
+    // If a CLI hard-wrapped a long OAuth URL across lines (no space, looks like URL tail), stitch it
+    const lineTailMatchesEnd = line.trimEnd().endsWith(url);
+    if (lineTailMatchesEnd) {
+      let j = i + 1;
+      while (j < lines.length && j <= i + 12) {
+        const nextTrim = lines[j].trim();
+        if (!nextTrim) break;
+        // Stop on normal English prose lines (contains spaces) or new prompts
+        if (/\s/.test(nextTrim) || nextTrim.startsWith('$') || nextTrim.startsWith('>')) break;
+        // Must contain only valid URL characters
+        if (!/^[A-Za-z0-9\-._~:/?#[\]@!$&'()*+,;=%]+$/.test(nextTrim)) break;
+        // Don't swallow a completely new URL
+        if (/^https?:\/\//i.test(nextTrim)) break;
+        url += nextTrim;
+        j++;
+      }
+    }
+
+    url = url.replace(/[.,;:!?]+$/, '');
+    if (url.length >= 12) candidates.push(url);
+  }
+
+  if (candidates.length === 0) return null;
+
+  // Prefer a COMPLETE Google OAuth URL containing response_type=
+  const completeAuth = [...candidates]
     .reverse()
-    .find((u) => /accounts\.google\.com|oauth|signin|login|auth|device/i.test(u));
-  const picked = (authMatch || matches[matches.length - 1]).replace(/[.,;:!?]+$/, '');
-  return picked.length >= 12 ? picked : null;
+    .find((u) => /accounts\.google\.com\/o\/oauth2/i.test(u) && /response_type=/i.test(u));
+  if (completeAuth) return completeAuth;
+
+  // Otherwise prefer any other auth URL (GitHub device flow, etc.) — skip truncated Google OAuth URLs
+  const otherAuth = [...candidates]
+    .reverse()
+    .find(
+      (u) =>
+        !/accounts\.google\.com\/o\/oauth2/i.test(u) &&
+        /oauth|signin|login|auth|device/i.test(u)
+    );
+  if (otherAuth) return otherAuth;
+
+  const fallback = candidates[candidates.length - 1];
+  if (/accounts\.google\.com\/o\/oauth2/i.test(fallback) && !/response_type=/i.test(fallback)) {
+    return null;
+  }
+  return fallback;
 }
 
 interface BuiltInTerminalModalProps {
@@ -137,23 +184,18 @@ export function BuiltInTerminalModal({
       },
       onData: (sid, chunk) => {
         if (termuxSessionId && sid !== termuxSessionId) return;
-        // Track recent plain text to auto-detect OAuth/sign-in URLs (e.g. Antigravity CLI)
-        termuxPlainRef.current = `${termuxPlainRef.current}${stripAnsi(chunk)}`.slice(-6000);
-        const foundUrl = extractBestUrl(termuxPlainRef.current);
-        if (foundUrl) {
-          setDetectedUrl((prev) => (prev === foundUrl ? prev : foundUrl));
-        }
+        termuxPlainRef.current = `${termuxPlainRef.current}${stripAnsi(chunk)}`.slice(-8000);
         if (termuxWebReadyRef.current && termuxWebRef.current) {
           termuxWebRef.current.injectJavaScript(
             `window.__write && window.__write(${JSON.stringify(chunk)}); true;`
           );
-          // Debounced scan of xterm's unwrapped buffer (handles long multi-line OAuth URLs)
+          // Only detect URLs from xterm's unwrapped buffer so partial chunks never truncate OAuth URLs
           if (urlScanTimerRef.current) clearTimeout(urlScanTimerRef.current);
           urlScanTimerRef.current = setTimeout(() => {
             termuxWebRef.current?.injectJavaScript(
               `window.__sendCopy && window.__sendCopy('url'); true;`
             );
-          }, 450);
+          }, 500);
         } else {
           termuxBufferRef.current = `${termuxBufferRef.current}${chunk}`.slice(-32000);
         }
