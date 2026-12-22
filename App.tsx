@@ -9,7 +9,6 @@ import {
 } from '@expo-google-fonts/instrument-sans';
 import { JetBrainsMono_400Regular } from '@expo-google-fonts/jetbrains-mono';
 import { Ionicons } from '@expo/vector-icons';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useFonts } from 'expo-font';
 import * as Haptics from 'expo-haptics';
 import { StatusBar } from 'expo-status-bar';
@@ -19,7 +18,6 @@ import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { AgentSignInModal } from './src/components/AgentSignInModal';
 import { BuiltInTerminalModal } from './src/components/BuiltInTerminalModal';
 import { ConnectGitHubModal, CreateRepoModal } from './src/components/GitHubSheets';
-import { OnboardingScreen } from './src/components/OnboardingScreen';
 import { PayloadDrawer } from './src/components/PayloadDrawer';
 import { SplashScreen } from './src/components/SplashScreen';
 import { StepHeader } from './src/components/StepHeader';
@@ -137,7 +135,6 @@ function CodeServerApp() {
   const [termuxLive, setTermuxLive] = useState(false);
   const [signInAgent, setSignInAgent] = useState<AgentId | null>(null);
   const [splashDone, setSplashDone] = useState(false);
-  const [onboardingDone, setOnboardingDone] = useState<boolean | null>(null);
 
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -172,17 +169,15 @@ function CodeServerApp() {
   useEffect(() => {
     let mounted = true;
     (async () => {
-      const [loadedSettings, loadedHistory, status, bundledGh, embedded, onboarded] =
+      const [loadedSettings, loadedHistory, status, bundledGh, embedded] =
         await Promise.all([
           loadSettings(),
           loadPromptHistory(),
           getTermuxBridgeStatus(),
           getGhEmbeddedStatus(),
           getEmbeddedTermuxStatus(),
-          AsyncStorage.getItem('@codeserver/onboarding_done_v1').catch(() => null),
         ]);
       if (!mounted) return;
-      setOnboardingDone(onboarded === '1' || Boolean(loadedSettings.githubToken));
       setSettings(loadedSettings);
       setMaxReachedStep(loadedSettings.currentStep);
       setPaired(loadedSettings.termuxConnected || embedded.bootstrapped);
@@ -775,29 +770,12 @@ function CodeServerApp() {
     }
   };
 
-  if (!fontsLoaded || onboardingDone === null) {
+  if (!fontsLoaded) {
     return (
       <SafeAreaView style={styles.safeArea}>
         <StatusBar style="light" />
         <SplashScreen ready={false} onFinish={() => {}} />
       </SafeAreaView>
-    );
-  }
-
-  if (!onboardingDone) {
-    return (
-      <View style={styles.safeArea}>
-        <StatusBar style="light" />
-        <OnboardingScreen
-          onDone={() => {
-            setOnboardingDone(true);
-            AsyncStorage.setItem('@codeserver/onboarding_done_v1', '1').catch(() => {});
-          }}
-        />
-        {!splashDone ? (
-          <SplashScreen ready onFinish={() => setSplashDone(true)} />
-        ) : null}
-      </View>
     );
   }
 
@@ -811,7 +789,7 @@ function CodeServerApp() {
         : 'Create a new repo'
       : settings.currentStep === 2
       ? embeddedStatus.available && !embeddedStatus.bootstrapped
-        ? 'Setting up Termux…'
+        ? 'Start Termux'
         : 'Continue to agents'
       : settings.currentStep === 3
       ? settings.installAllAgents

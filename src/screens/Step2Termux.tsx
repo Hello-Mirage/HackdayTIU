@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Animated, Easing, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import {
   type EmbeddedBootstrapProgress,
@@ -39,79 +39,133 @@ export function Step2Termux({
   onAutoAdvance,
   onOpenBuiltInTerminal,
 }: Step2TermuxProps) {
-  const pulse = useRef(new Animated.Value(0)).current;
-  const startedRef = useRef(false);
-  const advancedRef = useRef(false);
+  const [started, setStarted] = useState(false);
 
-  const csName = codespace?.displayName || 'Codespace';
+  const pulse = useRef(new Animated.Value(0)).current;
+  const spinSlow = useRef(new Animated.Value(0)).current;
+  const spinRev = useRef(new Animated.Value(0)).current;
+  const glow = useRef(new Animated.Value(0.35)).current;
+  const coreScale = useRef(new Animated.Value(1)).current;
+
+  const csName = codespace?.displayName || 'your Codespace';
   const embeddedAvailable = embeddedStatus.available;
   const isReady = embeddedAvailable && embeddedStatus.bootstrapped;
   const isWorking =
+    started ||
     connecting ||
     embeddedStatus.bootstrapping ||
     Boolean(bootstrapProgress && !bootstrapProgress.done && !bootstrapProgress.error);
-  const pct = isReady ? 100 : bootstrapProgress?.percent ?? (isWorking ? 12 : 0);
+  const pct = isReady ? 100 : bootstrapProgress?.percent ?? (isWorking ? 10 : 0);
+  const hasError = Boolean(bootstrapProgress?.error || embeddedStatus.error) && !isWorking;
+
   const stageText = isReady
-    ? 'Termux is ready'
-    : bootstrapProgress?.error || embeddedStatus.error
+    ? 'Ready'
+    : hasError
     ? bootstrapProgress?.error || embeddedStatus.error || 'Setup failed'
-    : bootstrapProgress?.stage || (isWorking ? 'Setting up Termux…' : 'Preparing Termux…');
+    : bootstrapProgress?.stage || (isWorking ? 'Starting Termux…' : 'One-time setup');
 
-  // Auto-trigger one-time embedded Termux setup on entering Step 2
-  useEffect(() => {
-    if (embeddedAvailable && !embeddedStatus.bootstrapped && !startedRef.current) {
-      startedRef.current = true;
-      onBootstrapEmbedded();
-    }
-  }, [embeddedAvailable, embeddedStatus.bootstrapped, onBootstrapEmbedded]);
-
-  // Smooth pulsing ring animation while setting up
+  // Orbital rings & breathing glow animation while working (pure native-driver 60fps)
   useEffect(() => {
     if (isReady) {
-      pulse.setValue(0);
+      Animated.spring(coreScale, {
+        toValue: 1.06,
+        tension: 65,
+        friction: 7,
+        useNativeDriver: true,
+      }).start();
       return;
     }
-    const loop = Animated.loop(
+
+    const pulseLoop = Animated.loop(
       Animated.sequence([
         Animated.timing(pulse, {
           toValue: 1,
-          duration: 1100,
-          easing: Easing.out(Easing.ease),
+          duration: 1200,
+          easing: Easing.out(Easing.cubic),
           useNativeDriver: true,
         }),
         Animated.timing(pulse, {
           toValue: 0,
-          duration: 1100,
-          easing: Easing.in(Easing.ease),
+          duration: 1200,
+          easing: Easing.in(Easing.cubic),
           useNativeDriver: true,
         }),
       ])
     );
-    loop.start();
-    return () => loop.stop();
-  }, [isReady, pulse]);
 
-  // Auto-advance cleanly to Step 3 once one-time setup completes
-  useEffect(() => {
-    if (isReady && !advancedRef.current) {
-      advancedRef.current = true;
-      const t = setTimeout(() => {
-        onAutoAdvance();
-      }, 900);
-      return () => clearTimeout(t);
+    const spinLoop = Animated.loop(
+      Animated.timing(spinSlow, {
+        toValue: 1,
+        duration: isWorking ? 2600 : 8000,
+        easing: Easing.linear,
+        useNativeDriver: true,
+      })
+    );
+
+    const revLoop = Animated.loop(
+      Animated.timing(spinRev, {
+        toValue: 1,
+        duration: isWorking ? 1900 : 6000,
+        easing: Easing.linear,
+        useNativeDriver: true,
+      })
+    );
+
+    const glowLoop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(glow, {
+          toValue: isWorking ? 0.9 : 0.45,
+          duration: 1100,
+          easing: Easing.inOut(Easing.ease),
+          useNativeDriver: true,
+        }),
+        Animated.timing(glow, {
+          toValue: 0.2,
+          duration: 1100,
+          easing: Easing.inOut(Easing.ease),
+          useNativeDriver: true,
+        }),
+      ])
+    );
+
+    pulseLoop.start();
+    spinLoop.start();
+    revLoop.start();
+    glowLoop.start();
+
+    return () => {
+      pulseLoop.stop();
+      spinLoop.stop();
+      revLoop.stop();
+      glowLoop.stop();
+    };
+  }, [coreScale, glow, isReady, isWorking, pulse, spinRev, spinSlow]);
+
+  const handleStartTermux = () => {
+    setStarted(true);
+    if (embeddedAvailable && !embeddedStatus.bootstrapped) {
+      onBootstrapEmbedded();
+    } else {
+      onOpenBuiltInTerminal('termux');
     }
-  }, [isReady, onAutoAdvance]);
+  };
 
   const ringScale = pulse.interpolate({
     inputRange: [0, 1],
-    outputRange: [1, 1.32],
+    outputRange: [1, 1.38],
   });
   const ringOpacity = pulse.interpolate({
     inputRange: [0, 1],
-    outputRange: [0.45, 0],
+    outputRange: [0.55, 0],
   });
-
-  const hasError = Boolean(bootstrapProgress?.error || embeddedStatus.error) && !isWorking;
+  const rotateCW = spinSlow.interpolate({
+    inputRange: [0, 1],
+    outputRange: ['0deg', '360deg'],
+  });
+  const rotateCCW = spinRev.interpolate({
+    inputRange: [0, 1],
+    outputRange: ['360deg', '0deg'],
+  });
 
   return (
     <ScrollView
@@ -121,79 +175,129 @@ export function Step2Termux({
       <View style={styles.center}>
         <Text style={styles.count}>Step 2 of 4</Text>
 
-        <View style={styles.animWrap}>
+        {/* Orbital Rive-style vector animation */}
+        <View style={styles.stage}>
+          <Animated.View
+            style={[
+              styles.halo,
+              isReady && styles.haloOk,
+              { opacity: isReady ? 0.5 : glow },
+            ]}
+          />
           {!isReady && !hasError ? (
-            <Animated.View
-              style={[
-                styles.pulseRing,
-                { transform: [{ scale: ringScale }], opacity: ringOpacity },
-              ]}
-            />
+            <>
+              <Animated.View
+                style={[
+                  styles.pulseRing,
+                  { transform: [{ scale: ringScale }], opacity: ringOpacity },
+                ]}
+              />
+              <Animated.View
+                style={[styles.orbitOuter, { transform: [{ rotate: rotateCW }] }]}
+              >
+                <View style={styles.orbitDotAccent} />
+              </Animated.View>
+              <Animated.View
+                style={[styles.orbitInner, { transform: [{ rotate: rotateCCW }] }]}
+              >
+                <View style={styles.orbitDotOk} />
+              </Animated.View>
+            </>
           ) : null}
-          <View style={[styles.iconCircle, isReady && styles.iconCircleOk]}>
-            <Ionicons
-              name={isReady ? 'checkmark' : hasError ? 'alert-outline' : 'terminal-outline'}
-              size={38}
-              color={isReady ? COLORS.ok : hasError ? COLORS.error : COLORS.accent}
-            />
-          </View>
+
+          <Animated.View
+            style={[
+              styles.core,
+              isReady && styles.coreOk,
+              { transform: [{ scale: coreScale }] },
+            ]}
+          >
+            {isReady ? (
+              <Ionicons name="checkmark" size={44} color={COLORS.ok} />
+            ) : hasError ? (
+              <Ionicons name="alert-outline" size={40} color={COLORS.error} />
+            ) : (
+              <Text style={styles.glyph}>{'>_'}</Text>
+            )}
+          </Animated.View>
         </View>
 
         <Text style={styles.h1}>
           {isReady
-            ? 'Termux is ready'
+            ? 'Termux ready'
             : hasError
             ? 'Setup paused'
-            : 'Setting up Termux'}
+            : isWorking
+            ? 'Starting Termux'
+            : 'Start Termux'}
         </Text>
 
-        <Text style={styles.lead}>
+        <Text style={styles.sub}>
           {isReady
-            ? `Taking you to pick an agent for ${csName}…`
-            : embeddedAvailable
-            ? 'Running one-time setup inside the app. This only happens once.'
-            : 'Native Termux runs inside the compiled Android APK.'}
+            ? `Pick an agent for ${csName}, or open the shell directly.`
+            : isWorking
+            ? stageText
+            : 'Native Linux shell built inside the app.'}
         </Text>
 
-        {embeddedAvailable ? (
-          <View style={styles.progressCard}>
-            <View style={styles.progressTrack}>
+        {/* Live progress bar while starting/bootstrapping */}
+        {(isWorking || isReady) && embeddedAvailable && !hasError ? (
+          <View style={styles.progWrap}>
+            <View style={styles.progTrack}>
               <View
                 style={[
-                  styles.progressFill,
+                  styles.progFill,
                   isReady && { backgroundColor: COLORS.ok },
-                  { width: `${Math.max(4, pct)}%` },
+                  { width: `${Math.max(6, pct)}%` },
                 ]}
               />
             </View>
-            <View style={styles.progressMeta}>
-              <Text style={styles.stageText} numberOfLines={1}>
-                {stageText}
-              </Text>
-              <Text style={styles.pctText}>{pct}%</Text>
-            </View>
+            <Text style={styles.pct}>{pct}%</Text>
           </View>
         ) : null}
 
-        {hasError ? (
+        {/* Action buttons */}
+        {isReady ? (
+          <View style={styles.actions}>
+            <Pressable
+              onPress={onAutoAdvance}
+              style={({ pressed }) => [styles.primaryBtn, pressed && { opacity: 0.88 }]}
+            >
+              <Text style={styles.primaryText}>Pick your agent</Text>
+              <Ionicons name="arrow-forward" size={18} color={COLORS.accentInk} />
+            </Pressable>
+            <Pressable
+              onPress={() => onOpenBuiltInTerminal('termux')}
+              style={({ pressed }) => [styles.secondaryBtn, pressed && { opacity: 0.8 }]}
+            >
+              <Ionicons name="terminal-outline" size={17} color={COLORS.text} />
+              <Text style={styles.secondaryText}>Use Termux directly</Text>
+            </Pressable>
+          </View>
+        ) : hasError ? (
           <Pressable
-            onPress={() => {
-              startedRef.current = true;
-              onBootstrapEmbedded();
-            }}
-            style={({ pressed }) => [styles.retryBtn, pressed && { opacity: 0.85 }]}
+            onPress={handleStartTermux}
+            style={({ pressed }) => [styles.primaryBtn, pressed && { opacity: 0.88 }]}
           >
-            <Text style={styles.retryText}>Retry setup</Text>
+            <Text style={styles.primaryText}>Retry Start Termux</Text>
           </Pressable>
+        ) : !isWorking ? (
+          <View style={styles.actions}>
+            <Pressable
+              onPress={handleStartTermux}
+              style={({ pressed }) => [styles.primaryBtn, pressed && { opacity: 0.88 }]}
+            >
+              <Ionicons name="play" size={17} color={COLORS.accentInk} />
+              <Text style={styles.primaryText}>Start Termux</Text>
+            </Pressable>
+            <Pressable
+              onPress={() => onOpenBuiltInTerminal('termux')}
+              style={({ pressed }) => [styles.subtleLink, pressed && { opacity: 0.7 }]}
+            >
+              <Text style={styles.subtleText}>Open shell directly</Text>
+            </Pressable>
+          </View>
         ) : null}
-
-        <Pressable
-          onPress={() => onOpenBuiltInTerminal('web')}
-          style={({ pressed }) => [styles.subtleLink, pressed && { opacity: 0.72 }]}
-        >
-          <Ionicons name="globe-outline" size={14} color={COLORS.muted} />
-          <Text style={styles.subtleLinkText}>Open Web IDE instead</Text>
-        </Pressable>
       </View>
     </ScrollView>
   );
@@ -201,7 +305,7 @@ export function Step2Termux({
 
 const styles = StyleSheet.create({
   scroll: {
-    paddingHorizontal: 24,
+    paddingHorizontal: 26,
     paddingVertical: 18,
   },
   center: {
@@ -211,112 +315,172 @@ const styles = StyleSheet.create({
     color: COLORS.accent,
     fontFamily: FONTS.bodyMedium,
     fontSize: 13,
-    marginBottom: 24,
+    marginBottom: 18,
   },
-  animWrap: {
-    width: 112,
-    height: 112,
+  stage: {
+    width: 196,
+    height: 196,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 22,
+    marginBottom: 24,
+  },
+  halo: {
+    position: 'absolute',
+    width: 164,
+    height: 164,
+    borderRadius: 99,
+    backgroundColor: 'rgba(243, 185, 77, 0.16)',
+  },
+  haloOk: {
+    backgroundColor: 'rgba(134, 217, 164, 0.18)',
   },
   pulseRing: {
     position: 'absolute',
-    width: 96,
-    height: 96,
+    width: 120,
+    height: 120,
     borderRadius: 99,
     borderWidth: 2,
     borderColor: COLORS.accent,
   },
-  iconCircle: {
-    width: 88,
-    height: 88,
+  orbitOuter: {
+    position: 'absolute',
+    width: 170,
+    height: 170,
     borderRadius: 99,
-    backgroundColor: COLORS.panel,
     borderWidth: 1,
+    borderColor: 'rgba(243, 185, 77, 0.25)',
+  },
+  orbitDotAccent: {
+    position: 'absolute',
+    top: -5,
+    left: '50%',
+    marginLeft: -5,
+    width: 10,
+    height: 10,
+    borderRadius: 99,
+    backgroundColor: COLORS.accent,
+  },
+  orbitInner: {
+    position: 'absolute',
+    width: 136,
+    height: 136,
+    borderRadius: 99,
+    borderWidth: 1,
+    borderColor: 'rgba(134, 217, 164, 0.28)',
+  },
+  orbitDotOk: {
+    position: 'absolute',
+    bottom: -4,
+    left: '50%',
+    marginLeft: -4,
+    width: 8,
+    height: 8,
+    borderRadius: 99,
+    backgroundColor: COLORS.ok,
+  },
+  core: {
+    width: 98,
+    height: 98,
+    borderRadius: 30,
+    backgroundColor: COLORS.panel,
+    borderWidth: 1.5,
     borderColor: COLORS.line,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  iconCircleOk: {
-    borderColor: 'rgba(134, 217, 164, 0.5)',
-    backgroundColor: 'rgba(134, 217, 164, 0.1)',
+  coreOk: {
+    borderColor: 'rgba(134, 217, 164, 0.6)',
+    backgroundColor: 'rgba(134, 217, 164, 0.12)',
+  },
+  glyph: {
+    color: COLORS.accent,
+    fontFamily: FONTS.mono,
+    fontSize: 34,
+    letterSpacing: -1.5,
   },
   h1: {
     color: COLORS.text,
     fontFamily: FONTS.headBold,
-    fontSize: 30,
-    lineHeight: 34,
-    letterSpacing: -0.6,
+    fontSize: 32,
+    letterSpacing: -0.7,
     textAlign: 'center',
-    marginBottom: 10,
+    marginBottom: 8,
   },
-  lead: {
+  sub: {
     color: COLORS.muted,
     fontFamily: FONTS.body,
     fontSize: 15.5,
     lineHeight: 22,
     textAlign: 'center',
-    maxWidth: 300,
-    marginBottom: 26,
+    maxWidth: 280,
+    marginBottom: 24,
   },
-  progressCard: {
+  progWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
     alignSelf: 'stretch',
+    marginBottom: 24,
+  },
+  progTrack: {
+    flex: 1,
+    height: 7,
+    borderRadius: 99,
+    backgroundColor: COLORS.panel,
+    overflow: 'hidden',
+  },
+  progFill: {
+    height: 7,
+    borderRadius: 99,
+    backgroundColor: COLORS.accent,
+  },
+  pct: {
+    color: COLORS.text,
+    fontFamily: FONTS.mono,
+    fontSize: 12.5,
+    minWidth: 38,
+    textAlign: 'right',
+  },
+  actions: {
+    alignSelf: 'stretch',
+    gap: 10,
+  },
+  primaryBtn: {
+    height: 54,
+    borderRadius: RADIUS.card,
+    backgroundColor: COLORS.accent,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingHorizontal: 22,
+  },
+  primaryText: {
+    color: COLORS.accentInk,
+    fontFamily: FONTS.headBold,
+    fontSize: 16.5,
+  },
+  secondaryBtn: {
+    height: 50,
+    borderRadius: RADIUS.card,
     backgroundColor: COLORS.panel,
     borderWidth: 1,
     borderColor: COLORS.line,
-    borderRadius: RADIUS.card,
-    padding: 16,
-    gap: 10,
-  },
-  progressTrack: {
-    height: 8,
-    borderRadius: 99,
-    backgroundColor: COLORS.bg,
-    overflow: 'hidden',
-  },
-  progressFill: {
-    height: 8,
-    borderRadius: 99,
-    backgroundColor: COLORS.accent,
-  },
-  progressMeta: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 10,
+    justifyContent: 'center',
+    gap: 8,
   },
-  stageText: {
-    flex: 1,
-    color: COLORS.muted,
-    fontFamily: FONTS.mono,
-    fontSize: 12,
-  },
-  pctText: {
+  secondaryText: {
     color: COLORS.text,
-    fontFamily: FONTS.mono,
-    fontSize: 12,
-  },
-  retryBtn: {
-    marginTop: 16,
-    backgroundColor: COLORS.accent,
-    borderRadius: RADIUS.chip,
-    paddingHorizontal: 22,
-    paddingVertical: 11,
-  },
-  retryText: {
-    color: COLORS.accentInk,
-    fontFamily: FONTS.headBold,
-    fontSize: 14.5,
+    fontFamily: FONTS.bodySemi,
+    fontSize: 15,
   },
   subtleLink: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    marginTop: 22,
-    paddingVertical: 4,
+    alignSelf: 'center',
+    paddingVertical: 6,
   },
-  subtleLinkText: {
+  subtleText: {
     color: COLORS.muted,
     fontFamily: FONTS.bodyMedium,
     fontSize: 13.5,
