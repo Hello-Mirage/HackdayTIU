@@ -13,7 +13,7 @@ import { useFonts } from 'expo-font';
 import * as Haptics from 'expo-haptics';
 import { StatusBar } from 'expo-status-bar';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, AppState, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Alert, Animated, AppState, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { AgentSignInModal } from './src/components/AgentSignInModal';
 import { BuiltInTerminalModal } from './src/components/BuiltInTerminalModal';
@@ -34,6 +34,7 @@ import {
   fetchGitHubCodespaces,
   fetchGitHubRepos,
   startGitHubCodespace,
+  stopGitHubCodespace,
   validateGitHubToken,
 } from './src/services/github';
 import {
@@ -118,6 +119,7 @@ function CodeServerApp() {
 
   const [loading, setLoading] = useState(false);
   const [launchingRepoId, setLaunchingRepoId] = useState<string | null>(null);
+  const [stoppingCsName, setStoppingCsName] = useState<string | null>(null);
   const [connecting, setConnecting] = useState(false);
   const [paired, setPaired] = useState(false);
   const [liveOutput, setLiveOutput] = useState('');
@@ -328,6 +330,46 @@ function CodeServerApp() {
       setConnecting(false);
     }
   };
+
+  const handleStopCodespace = useCallback(
+    (cs: Codespace | null) => {
+      if (!cs) return;
+      Alert.alert(
+        `Shut down ${cs.displayName}?`,
+        'Stops this Codespace immediately so it stops using your free GitHub hours.',
+        [
+          { text: 'Cancel', style: 'cancel' },
+          {
+            text: 'Shut down',
+            style: 'destructive',
+            onPress: async () => {
+              if (!settings.githubToken || cs.isDemo) {
+                showToast('No live Codespace token');
+                return;
+              }
+              setStoppingCsName(cs.name);
+              try {
+                await stopGitHubCodespace(settings.githubToken, cs.name);
+                setCodespaces((prev) =>
+                  prev.map((item) =>
+                    item.name === cs.name ? { ...item, state: 'Shutdown' } : item
+                  )
+                );
+                showToast(`Stopped ${cs.displayName}`);
+              } catch (err) {
+                showToast(
+                  err instanceof Error ? err.message : 'Could not stop Codespace.'
+                );
+              } finally {
+                setStoppingCsName(null);
+              }
+            },
+          },
+        ]
+      );
+    },
+    [settings.githubToken, showToast]
+  );
 
   const handleRequestTermuxPermission = async () => {
     const granted = await requestTermuxPermission();
@@ -814,19 +856,31 @@ function CodeServerApp() {
       />
 
       {termuxLive || embeddedStatus.sessionCount > 0 ? (
-        <Pressable
-          onPress={() => {
-            setTermMode('termux');
-            setTermModalVisible(true);
-          }}
-          style={({ pressed }) => [styles.liveBar, pressed && { opacity: 0.85 }]}
-        >
-          <View style={styles.liveDot} />
-          <Text style={styles.liveText} numberOfLines={1}>
-            Live session{selectedCodespace ? ` · ${selectedCodespace.displayName}` : ''}
-          </Text>
-          <Text style={styles.liveOpen}>Open →</Text>
-        </Pressable>
+        <View style={styles.liveBar}>
+          <Pressable
+            onPress={() => {
+              setTermMode('termux');
+              setTermModalVisible(true);
+            }}
+            style={({ pressed }) => [styles.liveBarMain, pressed && { opacity: 0.85 }]}
+          >
+            <View style={styles.liveDot} />
+            <Text style={styles.liveText} numberOfLines={1}>
+              Live session{selectedCodespace ? ` · ${selectedCodespace.displayName}` : ''}
+            </Text>
+            <Text style={styles.liveOpen}>Open →</Text>
+          </Pressable>
+          {selectedCodespace && selectedCodespace.state === 'Available' ? (
+            <Pressable
+              onPress={() => handleStopCodespace(selectedCodespace)}
+              hitSlop={8}
+              accessibilityLabel="Shut down Codespace"
+              style={({ pressed }) => [styles.liveStopBtn, pressed && { opacity: 0.78 }]}
+            >
+              <Ionicons name="power" size={15} color={COLORS.error} />
+            </Pressable>
+          ) : null}
+        </View>
       ) : null}
 
       <Animated.View
@@ -844,7 +898,9 @@ function CodeServerApp() {
             loading={loading}
             error={error}
             launchingRepoId={launchingRepoId}
+            stoppingCsName={stoppingCsName}
             onSelect={(name) => updateSettings({ ...settings, selectedCodespaceName: name })}
+            onStopCodespace={handleStopCodespace}
             onOpenConnectGitHub={() => setGhModalVisible(true)}
             onOpenCreateRepo={() => setCreateRepoVisible(true)}
             onPickRepo={handlePickRepo}
@@ -1117,15 +1173,33 @@ const styles = StyleSheet.create({
   liveBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 9,
+    gap: 8,
     marginHorizontal: 22,
     marginTop: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
+    paddingLeft: 14,
+    paddingRight: 8,
+    paddingVertical: 7,
     borderRadius: RADIUS.chip,
     backgroundColor: 'rgba(134, 217, 164, 0.12)',
     borderWidth: 1,
     borderColor: 'rgba(134, 217, 164, 0.35)',
+  },
+  liveBarMain: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 9,
+    paddingVertical: 3,
+  },
+  liveStopBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: 99,
+    backgroundColor: 'rgba(248, 113, 113, 0.16)',
+    borderWidth: 1,
+    borderColor: 'rgba(248, 113, 113, 0.4)',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   liveDot: {
     width: 8,

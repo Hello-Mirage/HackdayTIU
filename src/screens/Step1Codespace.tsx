@@ -21,7 +21,9 @@ interface Step1CodespaceProps {
   loading: boolean;
   error: string | null;
   launchingRepoId: string | null;
+  stoppingCsName?: string | null;
   onSelect: (name: string) => void;
+  onStopCodespace?: (cs: Codespace) => void;
   onOpenConnectGitHub: () => void;
   onOpenCreateRepo: () => void;
   onPickRepo: (repo: GitHubRepo) => void;
@@ -36,7 +38,9 @@ export function Step1Codespace({
   loading,
   error,
   launchingRepoId,
+  stoppingCsName,
   onSelect,
+  onStopCodespace,
   onOpenConnectGitHub,
   onOpenCreateRepo,
   onPickRepo,
@@ -209,9 +213,27 @@ export function Step1Codespace({
                     {cs.repository} · {cs.branch}
                   </Text>
                 </View>
-                <Text style={[styles.state, running && styles.stateOk]}>
-                  {running ? 'Running' : 'Stopped'}
-                </Text>
+                {running && onStopCodespace ? (
+                  <Pressable
+                    onPress={() => onStopCodespace(cs)}
+                    disabled={stoppingCsName === cs.name}
+                    hitSlop={6}
+                    style={({ pressed }) => [styles.stopBtn, pressed && { opacity: 0.78 }]}
+                  >
+                    {stoppingCsName === cs.name ? (
+                      <ActivityIndicator size="small" color={COLORS.error} />
+                    ) : (
+                      <>
+                        <Ionicons name="power" size={12} color={COLORS.error} />
+                        <Text style={styles.stopText}>Stop</Text>
+                      </>
+                    )}
+                  </Pressable>
+                ) : (
+                  <Text style={[styles.state, running && styles.stateOk]}>
+                    {running ? 'Running' : 'Stopped'}
+                  </Text>
+                )}
                 <View style={[styles.radio, isSelected && styles.radioOn]}>
                   {isSelected ? <View style={styles.radioDot} /> : null}
                 </View>
@@ -498,6 +520,22 @@ const styles = StyleSheet.create({
   },
   stateOk: {
     color: COLORS.ok,
+  },
+  stopBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    borderRadius: 99,
+    backgroundColor: 'rgba(248, 113, 113, 0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(248, 113, 113, 0.4)',
+  },
+  stopText: {
+    color: COLORS.error,
+    fontFamily: FONTS.bodySemi,
+    fontSize: 12,
   },
   radio: {
     width: 22,
