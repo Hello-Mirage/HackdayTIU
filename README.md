@@ -15,7 +15,11 @@
 
 ## Demo Trailer
 
-<video src="https://raw.githubusercontent.com/Hello-Mirage/HackdayTIU/main/trailer/supermux-code-trailer.mp4" controls width="100%"></video>
+
+
+https://github.com/user-attachments/assets/e84e7306-2dcd-4beb-bf5a-4911b1630c6a
+
+
 
 *(If your viewer doesn't play inline video: [watch or download trailer/supermux-code-trailer.mp4](https://github.com/Hello-Mirage/HackdayTIU/raw/main/trailer/supermux-code-trailer.mp4) — 40s · 1080p · voiceover)*
 
