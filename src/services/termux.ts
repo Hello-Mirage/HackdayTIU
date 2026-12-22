@@ -279,7 +279,7 @@ export function buildConnectTermuxCommand(
     `  echo "Session '${SESSION_NAME}' is already running — attaching..."`,
     `  tmux attach-session -t ${SESSION_NAME}`,
     'else',
-    `  tmux new-session -s ${SESSION_NAME} "gh codespace ssh -c ${codespaceName}; echo ''; echo '[CodeServer] SSH closed.'; exec bash"`,
+    `  tmux new-session -s ${SESSION_NAME} "gh codespace ssh -c ${codespaceName} -- -o ServerAliveInterval=15 -o ServerAliveCountMax=6 -o TCPKeepAlive=yes; echo ''; echo '[CodeServer] SSH closed.'; exec bash"`,
     'fi',
     'exec bash',
   ].join('\n');
@@ -307,7 +307,7 @@ export function buildAgentLoginCommand(
       label: `Sign in to ${agent.name}`,
     })}\n`
   );
-  const sshCmd = `gh codespace ssh -c ${cs} -- -t "printf '%s' '${remoteB64}' | base64 -d > ~/.codeserver_agent.sh && bash ~/.codeserver_agent.sh"`;
+  const sshCmd = `gh codespace ssh -c ${cs} -- -o ServerAliveInterval=15 -o ServerAliveCountMax=6 -o TCPKeepAlive=yes -t "printf '%s' '${remoteB64}' | base64 -d > ~/.codeserver_agent.sh && bash ~/.codeserver_agent.sh"`;
 
   const authUrlWatcher =
     agentId === 'antigravity'
@@ -363,7 +363,7 @@ export function buildInstallAndOpenAgentCommand(
       label: `Installing & opening ${agent.name}`,
     })}\n`
   );
-  const sshCmd = `gh codespace ssh -c ${cs} -- -t "printf '%s' '${remoteB64}' | base64 -d > ~/.codeserver_agent.sh && bash ~/.codeserver_agent.sh"`;
+  const sshCmd = `gh codespace ssh -c ${cs} -- -o ServerAliveInterval=15 -o ServerAliveCountMax=6 -o TCPKeepAlive=yes -t "printf '%s' '${remoteB64}' | base64 -d > ~/.codeserver_agent.sh && bash ~/.codeserver_agent.sh"`;
 
   const script = [
     termuxBootstrapBlock(`Install ${agent.name}`, keys?.ghToken),
@@ -407,7 +407,7 @@ export function buildRelayPromptCommand(
       'exec bash',
     ].join('\n') + '\n'
   );
-  const sshCmd = `gh codespace ssh -c ${cs} -- -t "printf '%s' '${remoteScript}' | base64 -d > ~/.codeserver_prompt.sh && bash ~/.codeserver_prompt.sh"`;
+  const sshCmd = `gh codespace ssh -c ${cs} -- -o ServerAliveInterval=15 -o ServerAliveCountMax=6 -o TCPKeepAlive=yes -t "printf '%s' '${remoteScript}' | base64 -d > ~/.codeserver_prompt.sh && bash ~/.codeserver_prompt.sh"`;
 
   const script = [
     'export PATH="$HOME/.local/bin:/data/data/com.termux/files/usr/bin:$PATH"',
@@ -461,7 +461,7 @@ export function buildInstallAllAgentsCommand(
     'exec bash',
   ];
   const remoteB64 = utf8ToBase64(`${remoteLines.join('\n')}\n`);
-  const sshCmd = `gh codespace ssh -c ${cs} -- -t "printf '%s' '${remoteB64}' | base64 -d > ~/.codeserver_agent.sh && bash ~/.codeserver_agent.sh"`;
+  const sshCmd = `gh codespace ssh -c ${cs} -- -o ServerAliveInterval=15 -o ServerAliveCountMax=6 -o TCPKeepAlive=yes -t "printf '%s' '${remoteB64}' | base64 -d > ~/.codeserver_agent.sh && bash ~/.codeserver_agent.sh"`;
 
   const script = [
     termuxBootstrapBlock('Install All Agents', keys?.ghToken),
