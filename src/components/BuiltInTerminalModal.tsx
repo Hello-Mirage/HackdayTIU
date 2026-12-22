@@ -328,7 +328,8 @@ export function BuiltInTerminalModal({
 
   const handleCopyFromTermux = (openSheet = false) => {
     const modeName = openSheet ? 'sheet' : 'clipboard';
-    termuxWebRef.current?.injectJavaScript(
+    const ref = mode === 'ssh' ? webRef.current : termuxWebRef.current;
+    ref?.injectJavaScript(
       `window.__sendCopy && window.__sendCopy(${JSON.stringify(modeName)}); true;`
     );
   };
@@ -419,7 +420,27 @@ export function BuiltInTerminalModal({
 
   const handleWebMsg = (raw: string) => {
     try {
-      const msg = JSON.parse(raw) as { type: string; data?: string; cols?: number; rows?: number };
+      const msg = JSON.parse(raw) as {
+        type: string;
+        data?: string;
+        text?: string;
+        mode?: string;
+        cols?: number;
+        rows?: number;
+      };
+      if (msg.type === 'copy') {
+        const text = (msg.text || '').trim();
+        if (!text) {
+          onToast('Nothing to copy yet');
+          return;
+        }
+        if (msg.mode === 'sheet') {
+          setCopySheetText(text);
+        } else {
+          Clipboard.setStringAsync(text).then(() => onToast('Copied terminal text'));
+        }
+        return;
+      }
       if (msg.type === 'input' && msg.data && connected) {
         let payload = msg.data;
         if (ctrlOn && payload.length === 1) {
@@ -729,6 +750,15 @@ export function BuiltInTerminalModal({
               contentContainerStyle={styles.keysBar}
               style={styles.keysWrap}
             >
+              <Pressable onPress={() => handleCopyFromTermux(false)} style={styles.keyBtn}>
+                <Text style={[styles.keyText, { color: COLORS.accent }]}>COPY</Text>
+              </Pressable>
+              <Pressable onPress={() => handleCopyFromTermux(true)} style={styles.keyBtn}>
+                <Text style={styles.keyText}>SELECT</Text>
+              </Pressable>
+              <Pressable onPress={handlePaste} style={styles.keyBtn}>
+                <Text style={styles.keyText}>PASTE</Text>
+              </Pressable>
               <Pressable onPress={() => handleSendKey('\x1b')} style={styles.keyBtn}>
                 <Text style={styles.keyText}>ESC</Text>
               </Pressable>
@@ -755,9 +785,6 @@ export function BuiltInTerminalModal({
               </Pressable>
               <Pressable onPress={() => handleSendKey('|')} style={styles.keyBtn}>
                 <Text style={styles.keyText}>|</Text>
-              </Pressable>
-              <Pressable onPress={handlePaste} style={styles.keyBtn}>
-                <Text style={styles.keyText}>PASTE</Text>
               </Pressable>
               <Pressable
                 onPress={() => handleSendKey('curl -fsSL https://antigravity.google/cli/install.sh | bash\n')}
