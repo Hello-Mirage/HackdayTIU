@@ -11,7 +11,13 @@
 **SuperMux Code (`v1.4.1`)** has **native Termux built directly inside the APK** — no separate Termux install, no `allow-external-apps` hacks, no external IPC permissions. Install one app, sign into GitHub, tap once to open a live Codespace SSH session inside the built-in Termux shell, and run **Antigravity CLI (`agy`)**, **Claude Code (`claude`)**, or **Codex CLI (`codex`)** straight from your phone.
 
 **Live Website:** [https://hackdaytiu.terminalabs.workers.dev](https://hackdaytiu.terminalabs.workers.dev)  
-**Latest Release:** [GitHub Releases (`v1.4.1`)](https://github.com/Hello-Mirage/HackdayTIU/releases/latest)
+**Latest Release:** [GitHub Releases (`v1.5.8`)](https://github.com/Hello-Mirage/HackdayTIU/releases/latest)
+
+## Demo Trailer
+
+https://github.com/Hello-Mirage/HackdayTIU/raw/main/trailer/supermux-code-trailer.mp4
+
+*(Direct download: [trailer/supermux-code-trailer.mp4](trailer/supermux-code-trailer.mp4) — 40s · 1080p · voiceover)*
 
 ---
 
