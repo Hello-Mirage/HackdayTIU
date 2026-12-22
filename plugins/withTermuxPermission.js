@@ -15,6 +15,7 @@ const NATIVE_PACKAGE_PATH = 'dev/hackdaytiu/codeserver/termux';
 const PACKAGE_IMPORT = 'import dev.hackdaytiu.codeserver.termux.TermuxBridgePackage';
 const RECEIVER_NAME = 'dev.hackdaytiu.codeserver.termux.TermuxResultReceiver';
 const RECEIVER_ACTION = 'dev.hackdaytiu.codeserver.TERMUX_RESULT';
+const KEEP_ALIVE_SERVICE_NAME = 'dev.hackdaytiu.codeserver.termux.TermuxKeepAliveService';
 const JSCH_DEP = 'implementation("com.github.mwiede:jsch:2.28.9")';
 const TERMUX_TARGET_SDK = 28;
 
@@ -38,10 +39,22 @@ module.exports = function withTermuxPermission(config) {
   config = withAndroidManifest(config, (cfg) => {
     const manifest = cfg.modResults.manifest;
 
-    if (!isSelfTermux) {
-      if (!manifest['uses-permission']) {
-        manifest['uses-permission'] = [];
+    if (!manifest['uses-permission']) {
+      manifest['uses-permission'] = [];
+    }
+    for (const perm of [
+      'android.permission.FOREGROUND_SERVICE',
+      'android.permission.WAKE_LOCK',
+    ]) {
+      const hasP = manifest['uses-permission'].some(
+        (entry) => entry.$ && entry.$['android:name'] === perm
+      );
+      if (!hasP) {
+        manifest['uses-permission'].push({ $: { 'android:name': perm } });
       }
+    }
+
+    if (!isSelfTermux) {
       const hasPerm = manifest['uses-permission'].some(
         (entry) => entry.$ && entry.$['android:name'] === RUN_COMMAND_PERM
       );
@@ -86,6 +99,21 @@ module.exports = function withTermuxPermission(config) {
               action: [{ $: { 'android:name': RECEIVER_ACTION } }],
             },
           ],
+        });
+      }
+
+      if (!app.service) {
+        app.service = [];
+      }
+      const hasKeepAlive = app.service.some(
+        (s) => s.$ && s.$['android:name'] === KEEP_ALIVE_SERVICE_NAME
+      );
+      if (!hasKeepAlive) {
+        app.service.push({
+          $: {
+            'android:name': KEEP_ALIVE_SERVICE_NAME,
+            'android:exported': 'false',
+          },
         });
       }
     }
@@ -190,6 +218,7 @@ module.exports = function withTermuxPermission(config) {
       fs.mkdirSync(destDir, { recursive: true });
       for (const file of [
         'EmbeddedTermuxModule.kt',
+        'TermuxKeepAliveService.kt',
         'TermuxPty.kt',
         'TermuxBridgeModule.kt',
         'DirectSshModule.kt',

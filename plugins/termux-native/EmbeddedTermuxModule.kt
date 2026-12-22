@@ -416,6 +416,7 @@ class EmbeddedTermuxModule(
                     out = outStream
                 )
                 sessions[sessionId] = session
+                TermuxKeepAliveService.start(reactContext)
 
                 // Reader thread streaming live PTY output to xterm.js
                 executor.execute {
@@ -441,6 +442,9 @@ class EmbeddedTermuxModule(
                     val exitCode = TermuxPty.waitFor(session.pid)
                     session.alive = false
                     sessions.remove(sessionId)
+                    if (sessions.isEmpty()) {
+                        TermuxKeepAliveService.stop(reactContext)
+                    }
                     try {
                         session.pfd.close()
                     } catch (_: Exception) {
@@ -504,6 +508,9 @@ class EmbeddedTermuxModule(
     @ReactMethod
     fun killSession(sessionId: String, promise: Promise) {
         val session = sessions.remove(sessionId)
+        if (sessions.isEmpty()) {
+            TermuxKeepAliveService.stop(reactContext)
+        }
         if (session == null) {
             promise.resolve(false)
             return
