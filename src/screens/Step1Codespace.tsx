@@ -192,6 +192,21 @@ export function Step1Codespace({
           {codespaces.map((cs) => {
             const isSelected = selected?.name === cs.name;
             const running = cs.state === 'Available';
+            const transitioning =
+              cs.state === 'Starting' || cs.state === 'Rebuilding' || cs.state === 'Stopping';
+            const canStop = running || cs.state === 'Starting' || cs.state === 'Rebuilding';
+            const stateLabel =
+              cs.state === 'Starting'
+                ? 'Starting…'
+                : cs.state === 'Rebuilding'
+                ? 'Rebuilding…'
+                : cs.state === 'Stopping'
+                ? 'Stopping…'
+                : cs.state === 'Shutdown'
+                ? 'Stopped'
+                : running
+                ? 'Running'
+                : 'Unknown';
             return (
               <Pressable
                 key={cs.id}
@@ -204,7 +219,13 @@ export function Step1Codespace({
                   pressed && { opacity: 0.9 },
                 ]}
               >
-                <View style={[styles.dot, running && styles.dotOk]} />
+                <View
+                  style={[
+                    styles.dot,
+                    running && styles.dotOk,
+                    transitioning && { backgroundColor: COLORS.accent },
+                  ]}
+                />
                 <View style={styles.optBody}>
                   <Text style={styles.optTitle} numberOfLines={1}>
                     {cs.displayName}
@@ -213,7 +234,7 @@ export function Step1Codespace({
                     {cs.repository} · {cs.branch}
                   </Text>
                 </View>
-                {running && onStopCodespace ? (
+                {canStop && onStopCodespace ? (
                   <Pressable
                     onPress={() => onStopCodespace(cs)}
                     disabled={stoppingCsName === cs.name}
@@ -230,8 +251,14 @@ export function Step1Codespace({
                     )}
                   </Pressable>
                 ) : (
-                  <Text style={[styles.state, running && styles.stateOk]}>
-                    {running ? 'Running' : 'Stopped'}
+                  <Text
+                    style={[
+                      styles.state,
+                      running && styles.stateOk,
+                      transitioning && { color: COLORS.accent },
+                    ]}
+                  >
+                    {stateLabel}
                   </Text>
                 )}
                 <View style={[styles.radio, isSelected && styles.radioOn]}>

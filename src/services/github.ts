@@ -39,16 +39,15 @@ export interface GitHubDeviceCodeResponse {
 }
 
 function normalizeState(raw: string): CodespaceState {
-  switch (raw) {
-    case 'Available':
-    case 'Shutdown':
-    case 'Starting':
-    case 'Stopping':
-    case 'Rebuilding':
-      return raw;
-    default:
-      return 'Unknown';
+  const s = (raw || '').trim().toLowerCase();
+  if (s === 'available' || s === 'running' || s === 'started') return 'Available';
+  if (s === 'shutdown' || s === 'stopped') return 'Shutdown';
+  if (s === 'starting' || s === 'provisioning' || s === 'queued' || s === 'awaiting' || s === 'updating') {
+    return 'Starting';
   }
+  if (s === 'stopping' || s === 'shuttingdown' || s === 'exporting') return 'Stopping';
+  if (s === 'rebuilding') return 'Rebuilding';
+  return 'Unknown';
 }
 
 function formatRelativeTime(iso?: string): string {
@@ -111,8 +110,12 @@ export async function validateGitHubToken(token: string): Promise<string> {
 }
 
 export async function fetchGitHubCodespaces(token: string): Promise<Codespace[]> {
-  const res = await fetch(`${GITHUB_API}/user/codespaces?per_page=30`, {
-    headers: buildHeaders(token),
+  const res = await fetch(`${GITHUB_API}/user/codespaces?per_page=30&_t=${Date.now()}`, {
+    headers: {
+      ...buildHeaders(token),
+      'Cache-Control': 'no-cache',
+      Pragma: 'no-cache',
+    },
   });
   if (!res.ok) {
     const body = await res.text();
