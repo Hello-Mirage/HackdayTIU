@@ -4,8 +4,10 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  Keyboard,
   Linking,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -149,6 +151,7 @@ export function BuiltInTerminalModal({
   const [termuxProgress, setTermuxProgress] = useState<EmbeddedBootstrapProgress | null>(null);
   const [termuxCols, setTermuxCols] = useState(80);
   const [termuxRows, setTermuxRows] = useState(24);
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
   const [detectedUrl, setDetectedUrl] = useState<string | null>(null);
   const [copySheetText, setCopySheetText] = useState<string | null>(null);
   const termuxBufferRef = useRef<string>('');
@@ -168,6 +171,30 @@ export function BuiltInTerminalModal({
   useEffect(() => {
     onSessionStateChange?.(Boolean(termuxSessionId) || connected);
   }, [termuxSessionId, connected, onSessionStateChange]);
+
+  // Track soft keyboard height so the extra-keys bar always floats directly above the keyboard
+  useEffect(() => {
+    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+    const s1 = Keyboard.addListener(showEvent, (e) => {
+      setKeyboardHeight(e.endCoordinates?.height || 0);
+      setTimeout(() => {
+        termuxWebRef.current?.injectJavaScript(`window.dispatchEvent(new Event('resize')); true;`);
+        webRef.current?.injectJavaScript(`window.dispatchEvent(new Event('resize')); true;`);
+      }, 60);
+    });
+    const s2 = Keyboard.addListener(hideEvent, () => {
+      setKeyboardHeight(0);
+      setTimeout(() => {
+        termuxWebRef.current?.injectJavaScript(`window.dispatchEvent(new Event('resize')); true;`);
+        webRef.current?.injectJavaScript(`window.dispatchEvent(new Event('resize')); true;`);
+      }, 60);
+    });
+    return () => {
+      s1.remove();
+      s2.remove();
+    };
+  }, []);
 
   useEffect(() => {
     if (codespace?.webUrl) {
@@ -503,7 +530,13 @@ export function BuiltInTerminalModal({
 
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
-      <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
+      <SafeAreaView
+        style={[
+          styles.safe,
+          keyboardHeight > 0 && { paddingBottom: keyboardHeight },
+        ]}
+        edges={['top', 'bottom']}
+      >
         {/* Top bar */}
         <View style={styles.top}>
           <View style={styles.topLeft}>
@@ -607,46 +640,45 @@ export function BuiltInTerminalModal({
                 </View>
               ) : (
                 <>
-                  <WebView
-                    ref={termuxWebRef}
-                    source={{ html: XTERM_HTML }}
-                    style={styles.webview}
-                    javaScriptEnabled
-                    onMessage={(e: { nativeEvent: { data: string } }) =>
-                      handleTermuxWebMsg(e.nativeEvent.data)
-                    }
-                  />
-                  {detectedUrl ? (
-                    <View style={styles.urlDetectBar}>
-                      <Ionicons name="link-outline" size={16} color={COLORS.accent} />
-                      <Text style={styles.urlDetectText} numberOfLines={1}>
-                        {detectedUrl}
-                      </Text>
-                      <Pressable
-                        onPress={handleCopyDetectedUrl}
-                        style={({ pressed }) => [styles.urlActionBtn, pressed && { opacity: 0.78 }]}
-                      >
-                        <Text style={styles.urlActionText}>Copy</Text>
-                      </Pressable>
-                      <Pressable
-                        onPress={handleOpenDetectedUrl}
-                        style={({ pressed }) => [
-                          styles.urlActionBtn,
-                          styles.urlActionPrimary,
-                          pressed && { opacity: 0.82 },
-                        ]}
-                      >
-                        <Text style={styles.urlActionPrimaryText}>Open</Text>
-                      </Pressable>
-                      <Pressable
-                        onPress={() => setDetectedUrl(null)}
-                        accessibilityLabel="Dismiss URL"
-                        style={{ paddingHorizontal: 4, paddingVertical: 4 }}
-                      >
-                        <Ionicons name="close" size={16} color={COLORS.idle} />
-                      </Pressable>
-                    </View>
-                  ) : null}
+                  <View style={{ flex: 1, position: 'relative' }}>
+                    <WebView
+                      ref={termuxWebRef}
+                      source={{ html: XTERM_HTML }}
+                      style={styles.webview}
+                      javaScriptEnabled
+                      onMessage={(e: { nativeEvent: { data: string } }) =>
+                        handleTermuxWebMsg(e.nativeEvent.data)
+                      }
+                    />
+                    {detectedUrl ? (
+                      <View style={styles.urlDetectFloating}>
+                        <Ionicons name="link-outline" size={14} color={COLORS.accent} />
+                        <Pressable
+                          onPress={handleCopyDetectedUrl}
+                          style={({ pressed }) => [styles.urlActionBtn, pressed && { opacity: 0.78 }]}
+                        >
+                          <Text style={styles.urlActionText}>Copy URL</Text>
+                        </Pressable>
+                        <Pressable
+                          onPress={handleOpenDetectedUrl}
+                          style={({ pressed }) => [
+                            styles.urlActionBtn,
+                            styles.urlActionPrimary,
+                            pressed && { opacity: 0.82 },
+                          ]}
+                        >
+                          <Text style={styles.urlActionPrimaryText}>Open</Text>
+                        </Pressable>
+                        <Pressable
+                          onPress={() => setDetectedUrl(null)}
+                          accessibilityLabel="Dismiss URL"
+                          style={{ paddingHorizontal: 2, paddingVertical: 2 }}
+                        >
+                          <Ionicons name="close" size={15} color={COLORS.idle} />
+                        </Pressable>
+                      </View>
+                    ) : null}
+                  </View>
                   <ScrollView
                     horizontal
                     showsHorizontalScrollIndicator={false}
@@ -1108,21 +1140,23 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: COLORS.line,
   },
-  urlDetectBar: {
+  urlDetectFloating: {
+    position: 'absolute',
+    top: 10,
+    right: 10,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    backgroundColor: COLORS.raise,
-    borderTopWidth: 1,
-    borderTopColor: COLORS.tagBorder,
-  },
-  urlDetectText: {
-    flex: 1,
-    color: COLORS.text,
-    fontFamily: FONTS.mono,
-    fontSize: 11.5,
+    gap: 6,
+    paddingHorizontal: 8,
+    paddingVertical: 6,
+    borderRadius: 12,
+    backgroundColor: 'rgba(21, 50, 52, 0.94)',
+    borderWidth: 1,
+    borderColor: COLORS.tagBorder,
+    shadowColor: '#000',
+    shadowOpacity: 0.35,
+    shadowRadius: 8,
+    elevation: 6,
   },
   urlActionBtn: {
     backgroundColor: COLORS.panel,

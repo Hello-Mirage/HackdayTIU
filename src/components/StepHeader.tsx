@@ -9,6 +9,7 @@ interface StepHeaderProps {
   maxReachedStep: FlowStep;
   onSelectStep: (step: FlowStep) => void;
   demoMode: boolean;
+  hideTermuxStep?: boolean;
   onOpenVoiceSettings: () => void;
   onOpenTerminal: () => void;
 }
@@ -23,7 +24,9 @@ export function StepHeader({
   currentStep,
   maxReachedStep,
   onSelectStep,
+  hideTermuxStep,
 }: StepHeaderProps) {
+  const visibleSteps = hideTermuxStep ? STEPS.filter((s) => s.step !== 2) : STEPS;
   const handleTap = async (step: FlowStep) => {
     if (step > maxReachedStep) return;
     try {
@@ -42,7 +45,7 @@ export function StepHeader({
       </View>
 
       <View style={styles.nav}>
-        {STEPS.map((item) => {
+        {visibleSteps.map((item) => {
           const isOn = item.step === currentStep;
           const isDone = item.step < currentStep;
           const canTap = item.step <= maxReachedStep;

@@ -179,10 +179,14 @@ function CodeServerApp() {
           getEmbeddedTermuxStatus(),
         ]);
       if (!mounted) return;
-      const clampedStep: FlowStep = loadedSettings.currentStep > 3 ? 3 : loadedSettings.currentStep;
+      let clampedStep: FlowStep = loadedSettings.currentStep > 3 ? 3 : loadedSettings.currentStep;
+      // Skip the one-time Termux setup screen forever once already bootstrapped
+      if (embedded.bootstrapped && clampedStep === 2) {
+        clampedStep = 3;
+      }
       const safeSettings = { ...loadedSettings, currentStep: clampedStep };
       setSettings(safeSettings);
-      setMaxReachedStep(clampedStep);
+      setMaxReachedStep(embedded.bootstrapped && clampedStep === 3 ? 3 : clampedStep);
       setPaired(loadedSettings.termuxConnected || embedded.bootstrapped);
       setHistory(loadedHistory);
       setBridgeStatus(status);
@@ -553,7 +557,7 @@ function CodeServerApp() {
     if (existing) {
       updateSettings({ ...settings, selectedCodespaceName: existing.name });
       showToast(`Selected ${existing.displayName}`);
-      goToStep(2);
+      goToStep(embeddedStatus.bootstrapped ? 3 : 2);
       return;
     }
 
@@ -694,7 +698,7 @@ function CodeServerApp() {
           return;
         }
       }
-      goToStep(2);
+      goToStep(embeddedStatus.bootstrapped ? 3 : 2);
       return;
     }
 
@@ -787,6 +791,7 @@ function CodeServerApp() {
         maxReachedStep={maxReachedStep}
         onSelectStep={goToStep}
         demoMode={settings.demoMode}
+        hideTermuxStep={embeddedStatus.bootstrapped}
         onOpenVoiceSettings={() => setVoiceModalVisible(true)}
         onOpenTerminal={() => {
           setTermMode(embeddedStatus.available ? 'termux' : 'web');
@@ -895,7 +900,13 @@ function CodeServerApp() {
       <View style={styles.footer}>
         {settings.currentStep > 1 ? (
           <Pressable
-            onPress={() => goToStep((settings.currentStep - 1) as FlowStep)}
+            onPress={() =>
+              goToStep(
+                settings.currentStep === 3 && embeddedStatus.bootstrapped
+                  ? 1
+                  : ((settings.currentStep - 1) as FlowStep)
+              )
+            }
             accessibilityLabel="Back"
             style={({ pressed }) => [styles.backBtn, pressed && { opacity: 0.78 }]}
           >
