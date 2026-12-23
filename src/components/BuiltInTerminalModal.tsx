@@ -731,7 +731,9 @@ export function BuiltInTerminalModal({
                     </Pressable>
                     <Pressable
                       onPress={() =>
-                        handleSendKey('curl -fsSL https://antigravity.google/cli/install.sh | bash\n')
+                        handleSendKey(
+                          'export PATH="$HOME/.local/bin:$PATH" && curl -fsSL https://antigravity.google/cli/install.sh | bash && hash -r && ~/.local/bin/agy\n'
+                        )
                       }
                       style={styles.keyBtn}
                     >

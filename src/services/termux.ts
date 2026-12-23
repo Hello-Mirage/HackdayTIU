@@ -151,7 +151,9 @@ function buildRemoteAgentPrepScript(
   // Complete sign-in interactively inside the Codespace or configure via your own Codespace secrets.
   const agent = AGENT_MAP[agentId];
   const lines: string[] = [
-    'export PATH="$HOME/.local/bin:$HOME/.npm-global/bin:$PATH"',
+    'export PATH="$HOME/.local/bin:$HOME/.antigravity/bin:$HOME/.gemini/bin:$HOME/.npm-global/bin:/usr/local/bin:$PATH"',
+    '[ -f ~/.profile ] && source ~/.profile 2>/dev/null || true',
+    '[ -f ~/.bashrc ] && source ~/.bashrc 2>/dev/null || true',
     '[ -f ~/.codeserver_env ] && source ~/.codeserver_env',
     `echo "[SuperMux Code] ${options.label}"`,
   ];
@@ -159,6 +161,10 @@ function buildRemoteAgentPrepScript(
     lines.push(
       `echo "Installing ${agent.name} (${agent.binary})..."`,
       agent.installCommand,
+      'hash -r 2>/dev/null || true',
+      '[ -f ~/.profile ] && source ~/.profile 2>/dev/null || true',
+      '[ -f ~/.bashrc ] && source ~/.bashrc 2>/dev/null || true',
+      'export PATH="$HOME/.local/bin:$HOME/.antigravity/bin:$HOME/.gemini/bin:$HOME/.npm-global/bin:/usr/local/bin:$PATH"',
       `echo "✅ ${agent.name} installed"`
     );
   } else {
@@ -166,16 +172,30 @@ function buildRemoteAgentPrepScript(
       `if ! command -v ${agent.binary} >/dev/null 2>&1; then`,
       `  echo "${agent.binary} not installed yet — installing ${agent.name}..."`,
       `  ${agent.installCommand}`,
+      '  hash -r 2>/dev/null || true',
+      '  [ -f ~/.profile ] && source ~/.profile 2>/dev/null || true',
+      '  [ -f ~/.bashrc ] && source ~/.bashrc 2>/dev/null || true',
+      '  export PATH="$HOME/.local/bin:$HOME/.antigravity/bin:$HOME/.gemini/bin:$HOME/.npm-global/bin:/usr/local/bin:$PATH"',
       'fi'
     );
   }
   if (options.launch) {
     lines.push(
       `echo "Starting ${agent.name} (${agent.binary})..."`,
-      `if command -v ${agent.binary} >/dev/null 2>&1; then`,
-      `  ${agent.launchCommand}`,
+      `BIN="$(command -v ${agent.binary} 2>/dev/null || true)"`,
+      `if [ -z "$BIN" ]; then`,
+      `  for cand in "$HOME/.local/bin/${agent.binary}" "$HOME/.antigravity/bin/${agent.binary}" "$HOME/.gemini/bin/${agent.binary}" "/usr/local/bin/${agent.binary}"; do`,
+      `    [ -x "$cand" ] && BIN="$cand" && break`,
+      `  done`,
+      `fi`,
+      `if [ -z "$BIN" ]; then`,
+      `  BIN="$(find "$HOME" -maxdepth 4 -name ${agent.binary} -type f -executable 2>/dev/null | head -n 1 || true)"`,
+      `fi`,
+      `if [ -n "$BIN" ]; then`,
+      `  "$BIN"`,
       'else',
       `  echo "Could not find ${agent.binary} on PATH. Check install output above."`,
+      `  echo "PATH=$PATH"`,
       'fi'
     );
   }
